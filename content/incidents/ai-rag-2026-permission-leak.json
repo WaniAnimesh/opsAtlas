@@ -1,0 +1,85 @@
+{
+  "slug": "ai-rag-2026-permission-leak",
+  "title": "Multi-Tenant RAG ACL Bypass and Agent Token Runaway (Composite Case)",
+  "org": "OpsAtlas AI Architecture Lab",
+  "incident_date": "2026-02-14",
+  "duration_minutes": 45,
+  "impact_summary": "Cross-tenant RAG leak & 14x token burn (~45m)",
+  "summary": "A composite educational reconstruction based on common production LLM/RAG failure modes documented in the OWASP Top 10 for LLM Applications. A vector schema refactor silently dropped the tenant_id ACL filter on HNSW queries while removing an agent retry cap, causing cross-tenant document leakage and a 14x LLM token spike.",
+  "impact": "Cross-tenant private document snippets surfaced in AI responses alongside 64% HTTP 429 provider throttling until the inference gateway circuit breaker isolated the RAG endpoint.",
+  "failure_domain": "deployment-rollout",
+  "failure_domains": ["deployment-rollout", "resource-exhaustion"],
+  "severity": "sev1",
+  "is_reconstruction": true,
+  "skill_tags": ["ai-security", "rag-acls", "inference-gateway", "finops"],
+  "primary_source_url": "https://owasp.org/www-project-top-10-for-large-language-model-applications/",
+  "related_decisions": [
+    "rag-vs-fine-tuning",
+    "vector-db-vs-pgvector",
+    "ai-inference-gateway",
+    "prompt-injection-and-data-leakage"
+  ],
+  "simulator_scenario_id": "scenario-ai-rag-leakage-v1",
+  "sources": [
+    {
+      "publisher": "OWASP Top 10 for LLM Applications",
+      "url": "https://owasp.org/www-project-top-10-for-large-language-model-applications/",
+      "published_at": "2025-01-01",
+      "source_tier": "tier1"
+    }
+  ],
+  "timeline": [
+    {
+      "occurred_at": "2026-02-14T10:00:00+00:00",
+      "tz_offset": "+00:00",
+      "description": "Release rag-assistant@v2.8.0 deploys with a mismatched vector metadata key (tenantId vs tenant_id) and an uncapped agent retry loop.",
+      "confidence": "teaching_simplification",
+      "source_ref": "OWASP Top 10 for LLM Applications",
+      "sequence_pos": 0
+    },
+    {
+      "occurred_at": "2026-02-14T10:22:00+00:00",
+      "tz_offset": "+00:00",
+      "description": "DLP alerts fire on cross-tenant document snippets while LLM provider token burn hits 14.2x baseline with 64% HTTP 429 errors.",
+      "confidence": "teaching_simplification",
+      "source_ref": "OWASP Top 10 for LLM Applications",
+      "sequence_pos": 1
+    },
+    {
+      "occurred_at": "2026-02-14T10:45:00+00:00",
+      "tz_offset": "+00:00",
+      "description": "Inference gateway circuit breaker halts RAG traffic; mandatory tenant ACL enforcement and max-step caps are restored and verified by automated evals.",
+      "confidence": "teaching_simplification",
+      "source_ref": "OWASP Top 10 for LLM Applications",
+      "sequence_pos": 2
+    }
+  ],
+  "causal_factors": [
+    {
+      "factor_type": "missing-retrieval-acl",
+      "description": "Schema key mismatch caused vector similarity queries to run without a mandatory tenant_id predicate.",
+      "confidence": "teaching_simplification",
+      "source_ref": "OWASP Top 10 for LLM Applications"
+    },
+    {
+      "factor_type": "uncapped-agent-loop",
+      "description": "Removing max_iterations on tool-error retries allowed malformed JSON responses to trigger 25-step token loops.",
+      "confidence": "teaching_simplification",
+      "source_ref": "OWASP Top 10 for LLM Applications"
+    }
+  ],
+  "lessons": [
+    {
+      "category": "ai-security",
+      "statement": "Enforce tenant and document ACL predicates as fail-closed query requirements in the retrieval layer, never in prompt wording.",
+      "recommended_control": "Reject any vector search call missing a validated tenant_id filter and gate deploys with automated cross-tenant isolation evals.",
+      "source_ref": "OWASP Top 10 for LLM Applications"
+    },
+    {
+      "category": "finops",
+      "statement": "Bound agent loops and token spend per request at the AI inference gateway so bugs cannot multiply token bills.",
+      "recommended_control": "Enforce strict max_steps, per-tenant token-per-minute limits, and kill-switch circuit breakers in the gateway.",
+      "source_ref": "OWASP Top 10 for LLM Applications"
+    }
+  ]
+}

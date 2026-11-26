@@ -1,0 +1,88 @@
+{
+  "slug": "aws-us-east-1-2021-network-scaling",
+  "title": "AWS US-EAST-1 Internal Network Scaling Surge and Control-Plane Outage",
+  "org": "Amazon Web Services",
+  "incident_date": "2021-12-07",
+  "duration_minutes": 450,
+  "impact_summary": "Regional API & console outage (~7.5h)",
+  "summary": "An automated capacity-scaling activity on the internal AWS network in US-EAST-1 triggered an unexpected surge of connection activity that overwhelmed network devices bridging the internal AWS network and the main AWS network. The resulting congestion impaired internal DNS and control-plane APIs, compounded by a client backoff defect during recovery.",
+  "impact": "Elevated API errors and degraded AWS Management Console, EC2 control plane, Lambda, DynamoDB, Connect, and internal monitoring systems in US-EAST-1 for roughly 7.5 hours.",
+  "failure_domain": "network-config",
+  "failure_domains": ["network-config", "cascading-failure", "retry-storm"],
+  "severity": "sev1",
+  "is_reconstruction": true,
+  "skill_tags": ["network", "capacity-management", "cascading-failures", "retry-backoff"],
+  "primary_source_url": "https://aws.amazon.com/message/12721/",
+  "related_decisions": ["active-active-vs-active-passive", "retries-with-backoff", "circuit-breaker"],
+  "simulator_scenario_id": "scenario-aws-retry-storm-2021",
+  "sources": [
+    {
+      "publisher": "Amazon Web Services",
+      "url": "https://aws.amazon.com/message/12721/",
+      "published_at": "2021-12-10",
+      "source_tier": "tier1"
+    }
+  ],
+  "timeline": [
+    {
+      "occurred_at": "2021-12-07T15:30:00+00:00",
+      "tz_offset": "+00:00",
+      "description": "An automated capacity-scaling activity on the internal AWS network triggers unexpected behavior across a large number of clients, creating a surge of connection activity.",
+      "confidence": "fact",
+      "source_ref": "Amazon Web Services",
+      "sequence_pos": 0
+    },
+    {
+      "occurred_at": "2021-12-07T15:45:00+00:00",
+      "tz_offset": "+00:00",
+      "description": "Network devices bridging the internal and main AWS networks become overwhelmed, impairing internal DNS and service-to-service communication across US-EAST-1.",
+      "confidence": "fact",
+      "source_ref": "Amazon Web Services",
+      "sequence_pos": 1
+    },
+    {
+      "occurred_at": "2021-12-07T19:00:00+00:00",
+      "tz_offset": "+00:00",
+      "description": "Engineers isolate and disable the automated scaling activity and work through retry congestion caused by a client backoff defect.",
+      "confidence": "fact",
+      "source_ref": "Amazon Web Services",
+      "sequence_pos": 2
+    },
+    {
+      "occurred_at": "2021-12-07T23:00:00+00:00",
+      "tz_offset": "+00:00",
+      "description": "Network congestion clears and affected AWS services in US-EAST-1 return to normal operation.",
+      "confidence": "fact",
+      "source_ref": "Amazon Web Services",
+      "sequence_pos": 3
+    }
+  ],
+  "causal_factors": [
+    {
+      "factor_type": "network-bridge-congestion",
+      "description": "An automated internal network scaling activity generated a large connection surge that overwhelmed devices connecting the internal and main AWS networks.",
+      "confidence": "fact",
+      "source_ref": "Amazon Web Services"
+    },
+    {
+      "factor_type": "retry-backoff-defect",
+      "description": "A defect in client retry backoff logic sustained high reconnection traffic against congested network devices and delayed recovery.",
+      "confidence": "fact",
+      "source_ref": "Amazon Web Services"
+    }
+  ],
+  "lessons": [
+    {
+      "category": "recovery-design",
+      "statement": "Test client retry backoff under sustained network partition so recovery traffic does not re-congest shared network links.",
+      "recommended_control": "Enforce bounded exponential backoff with jitter and circuit breakers on internal control-plane clients.",
+      "source_ref": "Amazon Web Services"
+    },
+    {
+      "category": "blast-radius",
+      "statement": "Decouple regional management and monitoring channels from the internal network paths they are meant to diagnose.",
+      "recommended_control": "Maintain independent telemetry and emergency control paths across failure boundaries.",
+      "source_ref": "Amazon Web Services"
+    }
+  ]
+}

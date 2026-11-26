@@ -1,0 +1,88 @@
+{
+  "slug": "aws-us-east-1-2020-kinesis",
+  "title": "AWS US-EAST-1 Kinesis Thread-Limit Exhaustion and Cascading Failure",
+  "org": "Amazon Web Services",
+  "incident_date": "2020-11-25",
+  "duration_minutes": 1020,
+  "impact_summary": "Regional service cascade (~17h)",
+  "summary": "A routine capacity addition to the Amazon Kinesis front-end fleet in US-EAST-1 caused every front-end server to exceed an operating-system thread-count limit. Servers failed to construct valid shard-map caches, degrading Kinesis Data Streams and cascading into dependent AWS services including Cognito, CloudWatch, EventBridge, and Lambda.",
+  "impact": "Widespread degradation of Amazon Kinesis and dependent control-plane services in US-EAST-1 (including CloudWatch metrics/alarms, Cognito authentication, AWS Lambda event source mappings, and EventBridge) for approximately 17 hours.",
+  "failure_domain": "resource-exhaustion",
+  "failure_domains": ["resource-exhaustion", "thread-limit", "cascading-failure"],
+  "severity": "sev1",
+  "is_reconstruction": true,
+  "skill_tags": ["capacity-management", "cascading-failures", "observability", "cloud-operations"],
+  "primary_source_url": "https://aws.amazon.com/message/11201/",
+  "related_decisions": ["does-your-business-need-five-nines", "active-active-vs-active-passive", "single-point-of-failure"],
+  "simulator_scenario_id": "scenario-kinesis-2021-v1",
+  "sources": [
+    {
+      "publisher": "Amazon Web Services",
+      "url": "https://aws.amazon.com/message/11201/",
+      "published_at": "2020-11-26",
+      "source_tier": "tier1"
+    }
+  ],
+  "timeline": [
+    {
+      "occurred_at": "2020-11-25T13:15:00+00:00",
+      "tz_offset": "+00:00",
+      "description": "A routine capacity addition adds front-end servers to the Kinesis Data Streams fleet in US-EAST-1.",
+      "confidence": "fact",
+      "source_ref": "Amazon Web Services",
+      "sequence_pos": 0
+    },
+    {
+      "occurred_at": "2020-11-25T13:52:00+00:00",
+      "tz_offset": "+00:00",
+      "description": "Each front-end server creates threads for all peer servers in the fleet, exceeding the maximum operating-system thread limit and corrupting shard-map caches.",
+      "confidence": "fact",
+      "source_ref": "Amazon Web Services",
+      "sequence_pos": 1
+    },
+    {
+      "occurred_at": "2020-11-25T16:30:00+00:00",
+      "tz_offset": "+00:00",
+      "description": "AWS engineers begin controlled restarts of front-end fleet servers to clear thread exhaustion and rebuild shard maps, while dependent services (Cognito, CloudWatch, Lambda) experience cascading errors.",
+      "confidence": "fact",
+      "source_ref": "Amazon Web Services",
+      "sequence_pos": 2
+    },
+    {
+      "occurred_at": "2020-11-26T06:24:00+00:00",
+      "tz_offset": "+00:00",
+      "description": "Kinesis Data Streams and affected dependent AWS services in US-EAST-1 fully recover.",
+      "confidence": "fact",
+      "source_ref": "Amazon Web Services",
+      "sequence_pos": 3
+    }
+  ],
+  "causal_factors": [
+    {
+      "factor_type": "thread-limit-exhaustion",
+      "description": "A routine fleet capacity addition increased peer-to-peer thread counts across every front-end server until the OS maximum thread limit was exceeded, breaking shard-map cache construction.",
+      "confidence": "fact",
+      "source_ref": "Amazon Web Services"
+    },
+    {
+      "factor_type": "hidden-dependency",
+      "description": "Multiple internal AWS services (CloudWatch, Cognito, Lambda, EventBridge) depended on Kinesis Data Streams in US-EAST-1, amplifying a single-service outage into a regional cascade.",
+      "confidence": "fact",
+      "source_ref": "Amazon Web Services"
+    }
+  ],
+  "lessons": [
+    {
+      "category": "cellular-isolation",
+      "statement": "Shard large fleets into bounded cells so peer-to-peer scaling does not grow O(N) per host and exceed OS resource limits.",
+      "recommended_control": "Partition front-end fleets into independent cells with hard size caps and automated OS resource-limit alarms.",
+      "source_ref": "Amazon Web Services"
+    },
+    {
+      "category": "dependency-mapping",
+      "statement": "Shared internal control-plane dependencies can turn a single-service capacity event into a region-wide cascade.",
+      "recommended_control": "Audit transitive dependencies on shared services and maintain out-of-band alerting paths independent of affected data planes.",
+      "source_ref": "Amazon Web Services"
+    }
+  ]
+}

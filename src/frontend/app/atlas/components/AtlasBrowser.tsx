@@ -1,8 +1,8 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import type { IncidentSummary } from "../../../lib/content";
 import {
   EMPTY_FILTERS,
   MAX_QUERY_LENGTH,
@@ -11,10 +11,13 @@ import {
   hasActiveFilters,
   type AtlasFilters,
 } from "../../../lib/atlas-search";
+import type { IncidentSummary } from "../../../lib/content";
+import { formatFailureDomain } from "../../../lib/failure-domains";
 import { IncidentCard } from "./IncidentCard";
 
 export interface AtlasBrowserProps {
   incidents: IncidentSummary[];
+  initialDomain?: string;
 }
 
 const SEARCH_INDEX_URL = "/search-index.json";
@@ -42,12 +45,17 @@ function isIndexArray(value: unknown): value is IncidentSummary[] {
   );
 }
 
-export function AtlasBrowser({ incidents }: AtlasBrowserProps): ReactNode {
+export function AtlasBrowser({ incidents, initialDomain }: AtlasBrowserProps): ReactNode {
+  const searchParams = useSearchParams();
+  const domainParam = initialDomain ?? searchParams?.get("domain") ?? "";
+
   // Search source is the static search index; server-provided incidents are the fallback.
   const [source, setSource] = useState<IncidentSummary[]>(incidents);
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState<AtlasFilters>(EMPTY_FILTERS);
+  const [filters, setFilters] = useState<AtlasFilters>(() =>
+    domainParam ? { ...EMPTY_FILTERS, failure_domain: [domainParam] } : EMPTY_FILTERS,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -57,9 +65,20 @@ export function AtlasBrowser({ incidents }: AtlasBrowserProps): ReactNode {
         if (!res.ok) return;
         const data: unknown = await res.json();
         if (!cancelled && isIndexArray(data) && data.length > 0) {
-          // Keep server-provided order and card fields (dates); index supplies searchable data.
-          const byDate = new Map(incidents.map((i) => [i.slug, i.incident_date]));
-          setSource(data.map((d) => ({ ...d, incident_date: byDate.get(d.slug) ?? d.incident_date ?? "" })));
+          // Keep server-provided card enrichment fields; index supplies searchable fields.
+          const bySlug = new Map(incidents.map((i) => [i.slug, i]));
+          setSource(
+            data.map((d) => {
+              const rich = bySlug.get(d.slug);
+              return {
+                ...d,
+                incident_date: rich?.incident_date ?? d.incident_date ?? "",
+                ...(rich?.duration_minutes !== undefined ? { duration_minutes: rich.duration_minutes } : {}),
+                ...(rich?.impact_summary ? { impact_summary: rich.impact_summary } : {}),
+                ...(rich?.simulator_scenario_id ? { simulator_scenario_id: rich.simulator_scenario_id } : {}),
+              };
+            }),
+          );
         }
       } catch {
         /* fall back to server-provided incidents */
@@ -95,6 +114,10 @@ export function AtlasBrowser({ incidents }: AtlasBrowserProps): ReactNode {
     });
   }
 
+  function selectDomain(domain: string): void {
+    setFilters((prev) => ({ ...prev, failure_domain: [domain] }));
+  }
+
   function clearAll(): void {
     setInput("");
     setQuery("");
@@ -117,12 +140,13 @@ export function AtlasBrowser({ incidents }: AtlasBrowserProps): ReactNode {
             value={input}
             maxLength={MAX_QUERY_LENGTH}
             onChange={(e) => setInput(e.target.value)}
-            className="rounded border border-border bg-surface p-2 focus-visible:ring-2 focus-visible:ring-focus"
+            placeholder="Search by provider, failure mode, or summary..."
+            className="rounded-lg border border-border bg-surface p-2.5 focus-visible:ring-2 focus-visible:ring-focus"
           />
         </div>
         <div className="flex flex-wrap gap-4">
           {GROUPS.map(({ key, legend }) => (
-            <fieldset key={key} className="m-0 min-w-0 rounded border border-border p-3">
+            <fieldset key={key} className="m-0 min-w-0 rounded-lg border border-border p-3">
               <legend className="px-1 font-medium">{legend}</legend>
               <div className="grid max-h-48 gap-1 overflow-y-auto">
                 {options[key].map((value) => (
@@ -133,7 +157,7 @@ export function AtlasBrowser({ incidents }: AtlasBrowserProps): ReactNode {
                       onChange={() => toggle(key, value)}
                       className="focus-visible:ring-2 focus-visible:ring-focus"
                     />
-                    {value}
+                    {key === "failure_domain" ? formatFailureDomain(value) : value}
                   </label>
                 ))}
               </div>
@@ -145,7 +169,7 @@ export function AtlasBrowser({ incidents }: AtlasBrowserProps): ReactNode {
             type="button"
             onClick={clearAll}
             disabled={!active}
-            className="rounded border border-border px-3 py-1 focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50"
+            className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50"
           >
             Clear all
           </button>
@@ -162,7 +186,7 @@ export function AtlasBrowser({ incidents }: AtlasBrowserProps): ReactNode {
         <ul aria-label="Incidents" className="m-0 grid list-none gap-4 p-0">
           {results.map((incident) => (
             <li key={incident.slug}>
-              <IncidentCard incident={incident} />
+              <IncidentCard incident={incident} onSelectDomain={selectDomain} />
             </li>
           ))}
         </ul>

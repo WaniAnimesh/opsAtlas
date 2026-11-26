@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://opsatlas-2pl.pages.dev/sitemap.xml

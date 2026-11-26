@@ -2,17 +2,25 @@
 
 /*
  * Single light palette (WCAG 2.2 AA). Ratios use the WCAG 2.x relative-luminance
- * formula and are asserted by lib/theme-contrast.test.ts.
+ * formula; the first block is asserted by lib/theme-contrast.test.ts.
  *
- *   token      value    on --color-bg   on --color-surface   threshold
- *   fg         #1f2328  15.80:1         14.84:1              text >= 4.5
- *   muted      #59636e   6.11:1          5.74:1              text >= 4.5
- *   accent     #0550ae   7.59:1          7.13:1              text >= 4.5
- *   danger     #b42318   6.57:1          6.17:1              text >= 4.5
- *   success    #1a7f37   5.08:1          4.77:1              text >= 4.5
- *   border     #818b98   3.45:1          3.24:1              UI >= 3
- *   focus      #0969da   5.19:1          4.88:1              UI/focus >= 3
- *   #ffffff on accent (filled buttons)   7.59:1              text >= 4.5
+ *   token          value    on --color-bg   on --color-surface   threshold
+ *   fg             #1f2328  15.80:1         14.84:1              text >= 4.5
+ *   muted          #59636e   6.11:1          5.74:1              text >= 4.5
+ *   accent         #0550ae   7.59:1          7.13:1              text >= 4.5
+ *   danger         #b42318   6.57:1          6.17:1              text >= 4.5
+ *   success        #1a7f37   5.08:1          4.77:1              text >= 4.5
+ *   border         #818b98   3.45:1          3.24:1              UI >= 3
+ *   focus          #0969da   5.19:1          4.88:1              UI/focus >= 3
+ *   #ffffff on accent (filled buttons)       7.59:1              text >= 4.5
+ *
+ * Tints and decoration (not asserted by the test; ratios for the text drawn on them):
+ *   accent-soft    #eef4fd   accent 6.87:1, fg 14.29:1, muted 5.53:1
+ *   danger-soft    #fdf1ef   danger 5.95:1
+ *   success-soft   #edf7ef   success 4.63:1
+ *   warning        #8a5a00   5.93:1 on bg; 5.59:1 on warning-soft #fff8e5
+ *   line           #d8dee4   hairlines and card outlines only. Never the sole
+ *                            boundary of a form control; inputs and buttons use border.
  *
  * bg #ffffff, surface #f6f8fa. One scheme only; no alternate-scheme tokens or media rules.
  */
@@ -26,10 +34,21 @@
   --color-focus: #0969da;
   --color-danger: #b42318;
   --color-success: #1a7f37;
+
+  --color-line: #d8dee4;
+  --color-accent-soft: #eef4fd;
+  --color-danger-soft: #fdf1ef;
+  --color-success-soft: #edf7ef;
+  --color-warning: #8a5a00;
+  --color-warning-soft: #fff8e5;
+
   --font-sans:
-    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono:
     ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+
+  --shadow-card: 0 1px 2px rgb(31 35 40 / 0.06), 0 1px 1px rgb(31 35 40 / 0.03);
+  --shadow-lift: 0 8px 24px -6px rgb(31 35 40 / 0.14), 0 2px 6px rgb(31 35 40 / 0.06);
 }
 
 html {
@@ -39,6 +58,9 @@ html {
   font-family: var(--font-sans);
   font-size: 100%;
   line-height: 1.6;
+  scroll-behavior: smooth;
+  scroll-padding-top: 7rem; /* keeps anchored headings clear of the sticky header */
+  text-rendering: optimizeLegibility;
 }
 
 body {
@@ -46,18 +68,58 @@ body {
   min-height: 100vh;
 }
 
-a {
-  color: var(--color-accent);
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 
-/* Shared focus ring on every interactive element. */
+p {
+  text-wrap: pretty;
+}
+
+a {
+  color: var(--color-accent);
+  text-underline-offset: 0.2em;
+}
+
+kbd {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 0.3rem;
+  background: var(--color-bg);
+  color: var(--color-muted);
+}
+
+::selection {
+  background: var(--color-accent-soft);
+  color: var(--color-fg);
+}
+
+/* Shared focus ring on every interactive element; components do not repeat it. */
 :focus-visible {
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;
   border-radius: 2px;
 }
 
+/* Subtle backdrop used by page heroes. Decorative only. */
+.hero-backdrop {
+  background:
+    radial-gradient(60rem 24rem at 10% -10%, var(--color-accent-soft), transparent 70%),
+    radial-gradient(40rem 20rem at 100% 0%, #f3f0fc, transparent 70%);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
   *,
   *::before,
   *::after {

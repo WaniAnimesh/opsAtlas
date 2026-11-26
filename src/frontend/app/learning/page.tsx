@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { readScenarioSkillTags } from "../../lib/scenario-skill-tags";
+import { readScenarioSkillTags } from "../../lib/scenario-files";
 import { LearningView } from "./LearningView";
 
 export const metadata: Metadata = { title: "Learning | OpsAtlas" };

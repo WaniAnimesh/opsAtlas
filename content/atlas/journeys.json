@@ -2,100 +2,258 @@
   {
     "id": "scale-my-system",
     "title": "I need to scale my system",
-    "summary": "From a vague scaling problem to the topology, platform, traffic and observability decisions that follow if you split into services.",
+    "summary": "Diagnose whether your bottleneck is traffic, data, or team coordination — then take the simplest branch that solves it before introducing distributed complexity.",
+    "estimatedMinutes": 15,
+    "exitCriteria": [
+      "Stop before splitting into microservices if your engineering org has fewer than 30 engineers and traffic or database load is the primary bottleneck.",
+      "Stop before adopting Kubernetes if a managed PaaS or container service already meets your deployment and scaling requirements."
+    ],
     "steps": [
-      { "entity": "scaling-fundamentals", "why": "Start by naming the kind of scaling you need: traffic, data or team. The answer decides whether a topology change helps at all." },
-      { "entity": "monolith-vs-microservices", "why": "If the bottleneck is team coordination rather than one saturated resource, the topology question comes up." },
-      { "entity": "microservices", "why": "A move to microservices introduces service-to-service communication concerns: every function call becomes a network call." },
-      { "entity": "service-discovery", "why": "Service-to-service communication introduces service discovery requirements, because instances come and go as services scale and redeploy." },
-      { "entity": "kubernetes", "why": "Kubernetes provides orchestration and service discovery within its ecosystem, which is why many teams evaluate it at this point." },
-      { "entity": "ingress", "why": "External traffic entering a Kubernetes environment introduces ingress and routing considerations." },
-      { "entity": "api-gateway", "why": "API gateways add API management and traffic control (authentication, rate limits, versioning) on top of routing." },
-      { "entity": "observability", "why": "Distributed systems increase the importance of observability: a single request now crosses many processes." },
-      { "entity": "opentelemetry", "why": "OpenTelemetry is the vendor-neutral way to produce the metrics, logs and traces observability depends on." },
-      { "entity": "distributed-tracing", "why": "Distributed tracing helps engineers understand request flows across services and find where latency comes from." },
-      { "entity": "reliability-engineering", "why": "Reliability engineering provides the principles and practices needed to manage the resulting system." }
-    ]
+      {
+        "entity": "scaling-fundamentals",
+        "phase": "1. Diagnose Bottleneck",
+        "why": "Start by naming the kind of scaling you need: traffic, data, or team. The answer decides whether a topology change helps at all."
+      },
+      {
+        "entity": "monolith-vs-microservices",
+        "phase": "2. Topology Choice",
+        "why": "Decide whether your bottleneck is team coordination (which may justify service boundaries) or workload throughput (which is faster to solve inside a monolith).",
+        "exitCondition": "If your team has fewer than 30 engineers and deploys cleanly, take Branch A (Modular Monolith & Vertical/Data Scaling) instead of splitting into microservices."
+      },
+      {
+        "entity": "microservices",
+        "phase": "3. Platform & Routing",
+        "why": "A move to microservices introduces service-to-service communication concerns: every function call becomes a network call."
+      },
+      {
+        "entity": "service-discovery",
+        "phase": "3. Platform & Routing",
+        "why": "Service-to-service communication introduces service discovery requirements, because instances come and go as services scale and redeploy."
+      },
+      {
+        "entity": "kubernetes",
+        "phase": "3. Platform & Routing",
+        "why": "Kubernetes provides orchestration and service discovery within its ecosystem, which is why multi-team organizations evaluate it at this point."
+      },
+      {
+        "entity": "ingress",
+        "phase": "3. Platform & Routing",
+        "why": "External traffic entering a Kubernetes environment introduces ingress and routing considerations."
+      },
+      {
+        "entity": "api-gateway",
+        "phase": "3. Platform & Routing",
+        "why": "API gateways add API management and traffic control (authentication, rate limits, versioning) on top of routing."
+      },
+      {
+        "entity": "observability",
+        "phase": "4. Day-2 Operations",
+        "why": "Distributed systems increase the importance of observability: a single request now crosses many processes."
+      },
+      {
+        "entity": "opentelemetry",
+        "phase": "4. Day-2 Operations",
+        "why": "OpenTelemetry is the vendor-neutral way to produce the metrics, logs, and traces observability depends on."
+      },
+      {
+        "entity": "distributed-tracing",
+        "phase": "4. Day-2 Operations",
+        "why": "Distributed tracing helps engineers understand request flows across services and find where latency comes from."
+      },
+      {
+        "entity": "reliability-engineering",
+        "phase": "4. Day-2 Operations",
+        "why": "Reliability engineering provides the principles and practices needed to manage the resulting system."
+      }
+    ],
+    "branchPoint": {
+      "afterStep": "monolith-vs-microservices",
+      "prompt": "What is your actual bottleneck right now?",
+      "branches": [
+        {
+          "id": "traffic-data-small-team",
+          "label": "Branch A: Traffic / Data Bottleneck (Small Team)",
+          "condition": "Your bottleneck is request throughput, CPU, or database queries — not cross-team deployment friction.",
+          "recommendedFor": "Teams under ~30 engineers who want higher throughput without distributed-systems overhead.",
+          "exitCondition": "Stop here if your team has fewer than 30 engineers. Most high-traffic products scale comfortably for years on a modular monolith with caching and read replicas.",
+          "steps": [
+            {
+              "entity": "vertical-vs-horizontal-scaling",
+              "phase": "3. Scale Simply",
+              "why": "Scale vertically and horizontally with stateless app replicas before splitting codebases."
+            },
+            {
+              "entity": "caching",
+              "phase": "3. Scale Simply",
+              "why": "Offload hot reads into an in-memory or edge cache before touching topology."
+            },
+            {
+              "entity": "read-replicas",
+              "phase": "3. Scale Simply",
+              "why": "Add database read replicas to absorb read-heavy workloads while preserving SQL simplicity."
+            },
+            {
+              "entity": "modular-monolith",
+              "phase": "4. Keep Boundaries Clean",
+              "why": "Enforce strict in-process module boundaries so teams stay decoupled without paying network latency or operational tax."
+            },
+            {
+              "entity": "managed-services-vs-self-managed",
+              "phase": "4. Keep Boundaries Clean",
+              "why": "Run on a managed PaaS or managed container service instead of operating your own cluster."
+            }
+          ]
+        },
+        {
+          "id": "org-deployment-multi-team",
+          "label": "Branch B: Org / Deployment Bottleneck (Multi-Team)",
+          "condition": "Multiple independent teams are colliding on releases, domains, and scaling profiles.",
+          "recommendedFor": "Organizations with 30+ engineers and dedicated platform/SRE capability.",
+          "exitCondition": "Invest in observability and clear service ownership before decomposing further.",
+          "steps": [
+            {
+              "entity": "microservices",
+              "phase": "3. Platform & Routing",
+              "why": "Isolate deployment units around clear team and domain boundaries."
+            },
+            {
+              "entity": "service-discovery",
+              "phase": "3. Platform & Routing",
+              "why": "Track dynamic service instances as teams scale and deploy independently."
+            },
+            {
+              "entity": "kubernetes",
+              "phase": "3. Platform & Routing",
+              "why": "Standardize scheduling, rollouts, and service discovery across many teams."
+            },
+            {
+              "entity": "ingress",
+              "phase": "3. Platform & Routing",
+              "why": "Route external traffic safely into cluster workloads."
+            },
+            {
+              "entity": "api-gateway",
+              "phase": "3. Platform & Routing",
+              "why": "Centralize auth, rate limiting, and API lifecycle controls at the edge."
+            },
+            {
+              "entity": "opentelemetry",
+              "phase": "4. Day-2 Operations",
+              "why": "Instrument every service hop with correlated metrics, logs, and traces."
+            },
+            {
+              "entity": "reliability-engineering",
+              "phase": "4. Day-2 Operations",
+              "why": "Establish SLOs, error budgets, and failure isolation across distributed teams."
+            }
+          ]
+        }
+      ]
+    }
   },
   {
     "id": "reduce-cloud-costs",
     "title": "My infrastructure costs are increasing",
-    "summary": "Turn a rising bill into unit costs, then decide where managed services, compute models and offloading help.",
+    "summary": "Turn a rising bill into unit costs, then decide where managed services, compute models, and offloading help.",
+    "estimatedMinutes": 10,
+    "exitCriteria": [
+      "Stop optimizing infrastructure spend once cost per customer/request is healthy and declining with growth; premature self-hosting often trades modest cloud savings for expensive engineering overhead."
+    ],
     "steps": [
-      { "entity": "cost-vs-performance", "why": "First decide what level of performance you are paying for and whether it is worth it." },
-      { "entity": "unit-economics", "why": "A rising bill is only a problem if cost per customer or per request is rising. Measure that." },
-      { "entity": "managed-services-vs-self-managed", "why": "Compare managed premiums with the staff time self-managed components really cost." },
-      { "entity": "containers-vs-serverless", "why": "Idle capacity is a common waste; the compute model decides whether you pay for it." },
-      { "entity": "cdn-vs-no-cdn", "why": "Offloading traffic to a CDN often lowers both latency and origin cost." },
-      { "entity": "s3-vs-r2", "why": "Egress-heavy storage is a frequent hidden cost driver." }
+      { "entity": "cost-vs-performance", "phase": "1. Frame the Tradeoff", "why": "First decide what level of performance you are paying for and whether it is worth it." },
+      { "entity": "unit-economics", "phase": "1. Frame the Tradeoff", "why": "A rising bill is only a problem if cost per customer or per request is rising. Measure that.", "exitCondition": "If unit cost is flat or falling with revenue growth, prioritize product velocity over infra rewrites." },
+      { "entity": "managed-services-vs-self-managed", "phase": "2. Evaluate Operating Model", "why": "Compare managed premiums with the staff time self-managed components really cost." },
+      { "entity": "containers-vs-serverless", "phase": "2. Evaluate Operating Model", "why": "Idle capacity is a common waste; the compute model decides whether you pay for it." },
+      { "entity": "cdn-vs-no-cdn", "phase": "3. Cut Data Transfer", "why": "Offloading traffic to a CDN often lowers both latency and origin cost." },
+      { "entity": "s3-vs-r2", "phase": "3. Cut Data Transfer", "why": "Egress-heavy storage is a frequent hidden cost driver." }
     ]
   },
   {
     "id": "database-bottleneck",
     "title": "My database is becoming a bottleneck",
     "summary": "The usual order of database scaling levers, from cheapest to hardest to undo.",
+    "estimatedMinutes": 12,
+    "exitCriteria": [
+      "Stop before sharding if query optimization, indexing, caching, and read replicas restore primary headroom above 50%."
+    ],
     "steps": [
-      { "entity": "caching", "why": "Removing repeated reads is usually the cheapest way to reduce database load." },
-      { "entity": "read-replicas", "why": "If reads still dominate, replicas add read capacity with SQL semantics, at the cost of replication lag." },
-      { "entity": "consistency-models", "why": "Replicas and caches are eventually consistent; decide which reads must hit the primary." },
-      { "entity": "single-primary-vs-multi-primary", "why": "If writes are the bottleneck, understand why multi-primary is rarely the answer." },
-      { "entity": "sharding", "why": "When one primary cannot take the write load, partitioning is the next step." },
-      { "entity": "over-sharding", "why": "Know how sharding goes wrong before choosing a shard key." },
-      { "entity": "sql-vs-nosql", "why": "For known access patterns at extreme scale, a horizontally scalable database may fit better than sharding." }
+      { "entity": "caching", "phase": "1. Reduce Load", "why": "Removing repeated reads is usually the cheapest way to reduce database load." },
+      { "entity": "read-replicas", "phase": "1. Reduce Load", "why": "If reads still dominate, replicas add read capacity with SQL semantics, at the cost of replication lag.", "exitCondition": "Stop here if write load fits comfortably on one primary; avoid sharding complexity." },
+      { "entity": "consistency-models", "phase": "2. Consistency Boundaries", "why": "Replicas and caches are eventually consistent; decide which reads must hit the primary." },
+      { "entity": "single-primary-vs-multi-primary", "phase": "2. Consistency Boundaries", "why": "If writes are the bottleneck, understand why multi-primary is rarely the answer." },
+      { "entity": "sharding", "phase": "3. Partition Writes", "why": "When one primary cannot take the write load, partitioning is the next step." },
+      { "entity": "over-sharding", "phase": "3. Partition Writes", "why": "Know how sharding goes wrong before choosing a shard key." },
+      { "entity": "sql-vs-nosql", "phase": "3. Partition Writes", "why": "For known access patterns at extreme scale, a horizontally scalable database may fit better than sharding." }
     ]
   },
   {
     "id": "reliability-issues",
     "title": "My system has reliability issues",
     "summary": "Set a target, find single points of failure, contain cascades, then plan recovery and verify it.",
+    "estimatedMinutes": 14,
+    "exitCriteria": [
+      "Stop before active-active multi-region if multi-AZ redundancy plus tested active-passive failover already meets your business RTO and RPO."
+    ],
     "steps": [
-      { "entity": "does-your-business-need-five-nines", "why": "Agree what availability the business needs before spending on it." },
-      { "entity": "slos-and-error-budgets", "why": "Express the target as SLOs so you can tell when you are missing it." },
-      { "entity": "single-point-of-failure", "why": "Find the components, dependencies and people whose failure alone causes an outage." },
-      { "entity": "cascade-failures", "why": "Most large outages are small faults that spread; understand how." },
-      { "entity": "retries-with-backoff", "why": "Retries hide transient faults but must be bounded to avoid amplifying load." },
-      { "entity": "circuit-breaker", "why": "Fail fast on dependencies that are already failing, so callers survive." },
-      { "entity": "active-active-vs-active-passive", "why": "For site-level failures, choose a multi-site strategy that matches your recovery objectives." },
-      { "entity": "chaos-engineering", "why": "Verify the design by injecting failures deliberately." }
+      { "entity": "does-your-business-need-five-nines", "phase": "1. Set Targets", "why": "Agree what availability the business needs before spending on it." },
+      { "entity": "slos-and-error-budgets", "phase": "1. Set Targets", "why": "Express the target as SLOs so you can tell when you are missing it." },
+      { "entity": "single-point-of-failure", "phase": "2. Eliminate Fragility", "why": "Find the components, dependencies, and people whose failure alone causes an outage." },
+      { "entity": "cascade-failures", "phase": "2. Eliminate Fragility", "why": "Most large outages are small faults that spread; understand how." },
+      { "entity": "retries-with-backoff", "phase": "3. Contain Blast Radius", "why": "Retries hide transient faults but must be bounded to avoid amplifying load." },
+      { "entity": "circuit-breaker", "phase": "3. Contain Blast Radius", "why": "Fail fast on dependencies that are already failing, so callers survive.", "exitCondition": "If your availability target is 99.9% or lower and multi-AZ holds, stop before multi-region active-active." },
+      { "entity": "active-active-vs-active-passive", "phase": "4. Recovery & Verification", "why": "For site-level failures, choose a multi-site strategy that matches your recovery objectives." },
+      { "entity": "chaos-engineering", "phase": "4. Recovery & Verification", "why": "Verify the design by injecting failures deliberately." }
     ]
   },
   {
     "id": "deployment-complexity",
     "title": "My deployment process is becoming complicated",
     "summary": "Decide the compute model and orchestration level, avoid premature Kubernetes, then pave the path for teams.",
+    "estimatedMinutes": 10,
+    "exitCriteria": [
+      "Stop before adopting Kubernetes or building an IDP if fewer than 3–5 teams are deploying and a managed PaaS or ECS solves your workflow."
+    ],
     "steps": [
-      { "entity": "containers-vs-serverless", "why": "Start with the packaging and compute model; it sets everything else." },
-      { "entity": "should-you-adopt-kubernetes", "why": "With containers, decide whether you need a general orchestrator." },
-      { "entity": "premature-kubernetes", "why": "Recognize the signs that Kubernetes would cost more than it saves." },
-      { "entity": "kubernetes-vs-ecs", "why": "On AWS, compare against a simpler managed orchestrator." },
-      { "entity": "should-you-build-an-internal-developer-platform", "why": "When many teams repeat the same deployment work, a platform may pay off." },
-      { "entity": "golden-paths", "why": "Make the right deployment path the easiest one." }
+      { "entity": "containers-vs-serverless", "phase": "1. Choose Compute", "why": "Start with the packaging and compute model; it sets everything else." },
+      { "entity": "should-you-adopt-kubernetes", "phase": "2. Orchestration Check", "why": "With containers, decide whether you need a general orchestrator.", "exitCondition": "If you have no dedicated platform/infra owners, choose managed containers (ECS/Cloud Run) or PaaS and exit here." },
+      { "entity": "premature-kubernetes", "phase": "2. Orchestration Check", "why": "Recognize the signs that Kubernetes would cost more than it saves." },
+      { "entity": "kubernetes-vs-ecs", "phase": "2. Orchestration Check", "why": "On AWS, compare against a simpler managed orchestrator." },
+      { "entity": "should-you-build-an-internal-developer-platform", "phase": "3. Standardize Delivery", "why": "When many teams repeat the same deployment work, a platform may pay off." },
+      { "entity": "golden-paths", "phase": "3. Standardize Delivery", "why": "Make the right deployment path the easiest one." }
     ]
   },
   {
     "id": "service-ownership",
     "title": "My engineering team is struggling with service ownership",
     "summary": "Connect team structure to system structure and fix ownership before splitting further.",
+    "estimatedMinutes": 9,
+    "exitCriteria": [
+      "Do not split into separate microservices until module ownership and on-call boundaries are already clear inside the existing codebase."
+    ],
     "steps": [
-      { "entity": "conways-law", "why": "System boundaries tend to mirror team boundaries; start there." },
-      { "entity": "ownership-confusion", "why": "Recognize the symptoms of components without owners." },
-      { "entity": "platform-team-vs-embedded-teams", "why": "Decide where infrastructure responsibility lives." },
-      { "entity": "platform-team-bottleneck", "why": "Avoid replacing unclear ownership with a central queue." },
-      { "entity": "modular-monolith-vs-microservices", "why": "Ownership boundaries do not always need deployment boundaries." }
+      { "entity": "conways-law", "phase": "1. Diagnose Org Alignment", "why": "System boundaries tend to mirror team boundaries; start there." },
+      { "entity": "ownership-confusion", "phase": "1. Diagnose Org Alignment", "why": "Recognize the symptoms of components without owners." },
+      { "entity": "platform-team-vs-embedded-teams", "phase": "2. Assign Responsibility", "why": "Decide where infrastructure responsibility lives." },
+      { "entity": "platform-team-bottleneck", "phase": "2. Assign Responsibility", "why": "Avoid replacing unclear ownership with a central queue." },
+      { "entity": "modular-monolith-vs-microservices", "phase": "3. Match Topology", "why": "Ownership boundaries do not always need deployment boundaries." }
     ]
   },
   {
     "id": "async-communication",
-    "title": "How should I handle asynchronous communication?",
-    "summary": "From sync vs async to brokers, failure handling and whether Kafka is warranted.",
+    "title": "My services are tightly coupled and blocking each other",
+    "summary": "Move from brittle synchronous chains to queues, brokers, failure handling, and decide whether Kafka is warranted.",
+    "estimatedMinutes": 12,
+    "exitCriteria": [
+      "Stop at a managed queue (such as SQS) if you only need work distribution and burst buffering without event replay or multi-consumer log streaming."
+    ],
     "steps": [
-      { "entity": "sync-vs-async", "why": "Decide which interactions can complete later." },
-      { "entity": "queue-buffering", "why": "The simplest async pattern: absorb bursts with a queue." },
-      { "entity": "event-driven-architecture", "why": "When many consumers react to the same facts, events replace point-to-point calls." },
-      { "entity": "dead-letter-queues", "why": "Every async flow needs somewhere for failing messages to go." },
-      { "entity": "should-you-use-kafka", "why": "Decide whether replay and fan-out justify a streaming platform." },
-      { "entity": "when-kafka-is-overkill", "why": "Check the signs that a simpler queue is enough." },
-      { "entity": "rabbitmq-vs-kafka", "why": "Compare broker models directly." }
+      { "entity": "sync-vs-async", "phase": "1. Decouple Calls", "why": "Decide which interactions must block the caller and which can complete later." },
+      { "entity": "queue-buffering", "phase": "1. Decouple Calls", "why": "The simplest async pattern: absorb bursts with a queue.", "exitCondition": "If a managed queue + dead-letter queue solves your coupling, stop here — do not adopt Kafka." },
+      { "entity": "event-driven-architecture", "phase": "2. Event Patterns", "why": "When many consumers react to the same facts, events replace point-to-point calls." },
+      { "entity": "dead-letter-queues", "phase": "2. Event Patterns", "why": "Every async flow needs somewhere for failing messages to go." },
+      { "entity": "should-you-use-kafka", "phase": "3. Choose a Broker", "why": "Decide whether replay and fan-out justify a streaming platform." },
+      { "entity": "when-kafka-is-overkill", "phase": "3. Choose a Broker", "why": "Check the signs that a simpler queue is enough." },
+      { "entity": "rabbitmq-vs-kafka", "phase": "3. Choose a Broker", "why": "Compare broker models directly." }
     ]
   }
 ]

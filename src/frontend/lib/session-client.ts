@@ -1,12 +1,32 @@
-﻿import { apiUrl } from "./api";
+﻿import { apiUrl, preferLocalSimulator } from "./api";
+import {
+  abandonLocalSession,
+  applyLocalAction,
+  createLocalSession,
+  getLocalDebrief,
+  getLocalReplayStep,
+  getLocalRunSession,
+  getLocalScenarioBrief,
+  getLocalSessionOptions,
+  isLocalSessionId,
+  pauseLocalSession,
+  requestLocalEvidence,
+  resumeLocalSession,
+} from "./local-simulator";
 
-/** Scenario brief as returned by GET /api/v1/scenarios/:id/brief. */
+/** Scenario brief as returned by GET /api/v1/scenarios/:id/brief (or static bundle). */
 export interface ScenarioBrief {
   id: string;
   title: string;
   objective: string;
   difficulty: string;
   est_duration_min: number;
+  time_limit_min?: number;
+  incident_slug?: string;
+  failure_domain?: string;
+  initial_alerts?: string[];
+  initial_impact?: string;
+  related_decisions?: string[];
   skill_tags: string[];
   version?: string;
 }
@@ -36,9 +56,17 @@ async function errorFrom(res: Response, fallback: string): Promise<ApiRequestErr
   return new ApiRequestError(res.status, message, code);
 }
 
-/** Fetch a scenario brief (public endpoint). */
+/** Fetch a scenario brief (API first when configured/reachable, local bundle fallback otherwise). */
 export async function fetchScenarioBrief(id: string): Promise<ScenarioBrief> {
-  const res = await fetch(apiUrl(`/api/v1/scenarios/${encodeURIComponent(id)}/brief`));
+  if (preferLocalSimulator()) {
+    return getLocalScenarioBrief(id);
+  }
+  let res: Response;
+  try {
+    res = await fetch(apiUrl(`/api/v1/scenarios/${encodeURIComponent(id)}/brief`));
+  } catch {
+    return getLocalScenarioBrief(id);
+  }
   if (!res.ok) throw await errorFrom(res, "Failed to load the scenario.");
   return (await res.json()) as ScenarioBrief;
 }
@@ -51,13 +79,21 @@ export async function createSession(
   scenarioId: string,
   scenarioVersion?: string,
 ): Promise<{ sessionId: string }> {
-  const res = await fetch(apiUrl("/api/v1/sessions"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(
-      scenarioVersion === undefined ? { scenarioId } : { scenarioId, scenarioVersion },
-    ),
-  });
+  if (preferLocalSimulator()) {
+    return createLocalSession(scenarioId, scenarioVersion);
+  }
+  let res: Response;
+  try {
+    res = await fetch(apiUrl("/api/v1/sessions"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(
+        scenarioVersion === undefined ? { scenarioId } : { scenarioId, scenarioVersion },
+      ),
+    });
+  } catch {
+    return createLocalSession(scenarioId, scenarioVersion);
+  }
   if (!res.ok) throw await errorFrom(res, "Failed to start the session.");
   return (await res.json()) as { sessionId: string };
 }
@@ -77,12 +113,23 @@ export interface RunScenarioState {
   active_alerts: string[];
 }
 
+export interface RunJournalEntry {
+  sequencePos: number;
+  simTime: number;
+  eventType: "action" | "evidence_request";
+  label: string;
+  rationale?: string;
+}
+
 /** GET /api/v1/sessions/:id (fields used by the run page). */
 export interface RunSession {
   id: string;
   status: SessionStatus;
   simTimeElapsed: number;
+  timeLimitMin?: number;
+  scenarioTitle?: string;
   state: RunScenarioState;
+  journal?: RunJournalEntry[];
 }
 
 export interface ActionOption {
@@ -135,32 +182,61 @@ async function sessionRequest<T>(
 
 const seg = encodeURIComponent;
 
-export const fetchRunSession = (id: string): Promise<RunSession> =>
-  sessionRequest(seg(id), "GET");
+export async function fetchRunSession(id: string): Promise<RunSession> {
+  if (isLocalSessionId(id)) return getLocalRunSession(id);
+  return sessionRequest(seg(id), "GET");
+}
 
-export const fetchSessionOptions = (id: string): Promise<SessionOptions> =>
-  sessionRequest(`${seg(id)}/options`, "GET");
+export async function fetchSessionOptions(id: string): Promise<SessionOptions> {
+  if (isLocalSessionId(id)) return getLocalSessionOptions(id);
+  return sessionRequest(`${seg(id)}/options`, "GET");
+}
 
-export const submitAction = (
+export async function submitAction(
   id: string,
   actionId: string,
   rationale: string,
-): Promise<unknown> => sessionRequest(`${seg(id)}/actions`, "POST", { actionId, rationale });
+): Promise<unknown> {
+  if (isLocalSessionId(id)) {
+    applyLocalAction(id, actionId, rationale);
+    return { status: "applied" };
+  }
+  return sessionRequest(`${seg(id)}/actions`, "POST", { actionId, rationale });
+}
 
-export const requestEvidence = (
+export async function requestEvidence(
   id: string,
   evidenceId: string,
-): Promise<EvidenceResponse> =>
-  sessionRequest(`${seg(id)}/evidence`, "POST", { evidenceId });
+): Promise<EvidenceResponse> {
+  if (isLocalSessionId(id)) {
+    return requestLocalEvidence(id, evidenceId);
+  }
+  return sessionRequest(`${seg(id)}/evidence`, "POST", { evidenceId });
+}
 
-export const pauseRunSession = (id: string): Promise<unknown> =>
-  sessionRequest(`${seg(id)}/pause`, "POST");
+export async function pauseRunSession(id: string): Promise<unknown> {
+  if (isLocalSessionId(id)) {
+    pauseLocalSession(id);
+    return { status: "paused" };
+  }
+  return sessionRequest(`${seg(id)}/pause`, "POST");
+}
 
-export const resumeRunSession = (id: string): Promise<unknown> =>
-  sessionRequest(`${seg(id)}/resume`, "POST");
+export async function resumeRunSession(id: string): Promise<unknown> {
+  if (isLocalSessionId(id)) {
+    resumeLocalSession(id);
+    return { status: "active" };
+  }
+  return sessionRequest(`${seg(id)}/resume`, "POST");
+}
 
-export const abandonRunSession = (id: string): Promise<unknown> =>
-  sessionRequest(`${seg(id)}/abandon`, "POST");
+export async function abandonRunSession(id: string): Promise<unknown> {
+  if (isLocalSessionId(id)) {
+    abandonLocalSession(id);
+    return { status: "abandoned" };
+  }
+  return sessionRequest(`${seg(id)}/abandon`, "POST");
+}
 
 /* ------------------------------ Debrief API ------------------------------- */
 
@@ -219,8 +295,12 @@ export interface ReplayStep {
   noAlternativesNote: string | null;
 }
 
-export const fetchDebrief = (id: string): Promise<DebriefResult> =>
-  sessionRequest(`${seg(id)}/debrief`, "GET");
+export async function fetchDebrief(id: string): Promise<DebriefResult> {
+  if (isLocalSessionId(id)) return getLocalDebrief(id);
+  return sessionRequest(`${seg(id)}/debrief`, "GET");
+}
 
-export const fetchReplayStep = (id: string, step: number): Promise<ReplayStep> =>
-  sessionRequest(`${seg(id)}/debrief/steps/${step}`, "GET");
+export async function fetchReplayStep(id: string, step: number): Promise<ReplayStep> {
+  if (isLocalSessionId(id)) return getLocalReplayStep(id, step);
+  return sessionRequest(`${seg(id)}/debrief/steps/${step}`, "GET");
+}

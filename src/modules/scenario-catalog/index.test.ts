@@ -37,7 +37,7 @@ describe("ScenarioCatalog", () => {
 
     expect(scenarios).toContainEqual({
       id: fixtureId,
-      incident_slug: "aws-us-east-1-2021-kinesis",
+      incident_slug: "aws-us-east-1-2020-kinesis",
       title: "Kinesis Cascade: Diagnosing a Control Plane Failure",
       objective:
         "Identify the root cause of a cascading AWS service failure and apply correct mitigation before customer impact exceeds the SLO threshold.",

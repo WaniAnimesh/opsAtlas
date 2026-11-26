@@ -7,7 +7,7 @@
   "required": [
     "slug", "title", "org", "incident_date", "summary", "impact",
     "failure_domain", "severity", "is_reconstruction", "skill_tags",
-    "sources", "timeline", "causal_factors", "lessons"
+    "primary_source_url", "sources", "timeline", "causal_factors", "lessons"
   ],
   "additionalProperties": false,
   "properties": {
@@ -15,12 +15,58 @@
     "title": { "type": "string", "minLength": 1 },
     "org": { "type": "string", "minLength": 1 },
     "incident_date": { "type": "string", "format": "date" },
+    "duration_minutes": { "type": "integer", "minimum": 1 },
+    "impact_summary": { "type": "string", "minLength": 1 },
     "summary": { "type": "string", "minLength": 1 },
     "impact": { "type": "string", "minLength": 1 },
-    "failure_domain": { "type": "string", "minLength": 1 },
-    "severity": { "type": "string", "minLength": 1 },
+    "failure_domain": {
+      "type": "string",
+      "enum": [
+        "resource-exhaustion",
+        "thread-limit",
+        "cascading-failure",
+        "retry-storm",
+        "cpu-exhaustion",
+        "network-config",
+        "database-failover",
+        "dns-outage",
+        "deployment-rollout",
+        "certificate-expiry",
+        "capacity-exhaustion"
+      ]
+    },
+    "failure_domains": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "enum": [
+          "resource-exhaustion",
+          "thread-limit",
+          "cascading-failure",
+          "retry-storm",
+          "cpu-exhaustion",
+          "network-config",
+          "database-failover",
+          "dns-outage",
+          "deployment-rollout",
+          "certificate-expiry",
+          "capacity-exhaustion"
+        ]
+      }
+    },
+    "severity": { "type": "string", "enum": ["sev1", "sev2", "sev3"] },
     "is_reconstruction": { "type": "boolean" },
     "skill_tags": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "technology": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      ]
+    },
+    "primary_source_url": { "type": "string", "format": "uri", "pattern": "^https://" },
+    "related_decisions": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" } },
+    "simulator_scenario_id": { "type": "string", "minLength": 1 },
     "sources": {
       "type": "array",
       "minItems": 1,

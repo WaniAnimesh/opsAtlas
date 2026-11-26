@@ -147,7 +147,47 @@ export function validateAtlas(content: AtlasContent, incidentSlugs?: ReadonlySet
     for (const s of j.steps) {
       if (!ids.has(s.entity)) errors.push(`journey ${j.id}: step links missing entity "${s.entity}"`);
     }
+    if (j.branchPoint) {
+      if (!j.steps.some((s) => s.entity === j.branchPoint?.afterStep)) {
+        errors.push(`journey ${j.id}: branchPoint.afterStep "${j.branchPoint.afterStep}" is not in journey.steps`);
+      }
+      for (const branch of j.branchPoint.branches) {
+        for (const bs of branch.steps) {
+          if (!ids.has(bs.entity)) {
+            errors.push(`journey ${j.id}: branch "${branch.id}" links missing entity "${bs.entity}"`);
+          }
+        }
+      }
+    }
   }
 
   return errors;
+}
+
+export interface GraphSparsityFinding {
+  id: string;
+  title: string;
+  degree: number;
+}
+
+/**
+ * Audits the knowledge graph for sparse nodes with fewer than `minDegree`
+ * total typed relationships (incoming + outgoing). Used by CI validation.
+ */
+export function auditGraphSparsity(content: AtlasContent, minDegree = 3): GraphSparsityFinding[] {
+  const published = content.entities.filter((e) => e.status === "published");
+  const ids = new Set(published.map((e) => e.id));
+  const degree = new Map<string, number>(published.map((e) => [e.id, 0]));
+  for (const e of published) {
+    for (const r of e.relations) {
+      if (ids.has(r.target) && r.target !== e.id) {
+        degree.set(e.id, (degree.get(e.id) ?? 0) + 1);
+        degree.set(r.target, (degree.get(r.target) ?? 0) + 1);
+      }
+    }
+  }
+  return published
+    .map((e) => ({ id: e.id, title: e.title, degree: degree.get(e.id) ?? 0 }))
+    .filter((n) => n.degree < minDegree)
+    .sort((a, b) => a.degree - b.degree || a.id.localeCompare(b.id));
 }

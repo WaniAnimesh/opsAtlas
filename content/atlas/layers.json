@@ -3,6 +3,9 @@
     "id": "foundations",
     "number": 1,
     "title": "Foundations",
+    "cluster": "core-infrastructure",
+    "axis": "domain",
+    "badge": "Start Here",
     "purpose": "Create common mental models before architectural choices.",
     "whyItMatters": "Most architecture arguments are really disagreements about economics, consistency or scaling assumptions. Settling those first makes every later decision faster and less political.",
     "subcategories": [
@@ -58,7 +61,9 @@
     "id": "architecture-decisions",
     "number": 2,
     "title": "Architecture Decisions",
-    "priority": "Highest",
+    "cluster": "decision-tools",
+    "axis": "artifact-type",
+    "badge": "Start Here",
     "purpose": "The central hub: the questions that shape system topology, communication, deployment and team structure.",
     "whyItMatters": "These decisions are expensive to reverse and constrain everything else. Each page states the problem, the alternatives, the tradeoffs and what tends to follow.",
     "subcategories": [
@@ -112,8 +117,11 @@
     "id": "compute",
     "number": 3,
     "title": "Compute",
+    "cluster": "core-infrastructure",
+    "axis": "domain",
+    "badge": "Core",
     "purpose": "Choose where code runs: virtual machines, containers, orchestrators or functions.",
-    "whyItMatters": "The compute model sets your deployment workflow, scaling behaviour, cost curve and the operational skills your team must have.",
+    "whyItMatters": "The compute model sets your deployment workflow, scaling behavior, cost curve and the operational skills your team must have.",
     "subcategories": [
       {
         "id": "virtual-machines",
@@ -167,6 +175,8 @@
     "id": "networking",
     "number": 4,
     "title": "Networking",
+    "cluster": "core-infrastructure",
+    "axis": "domain",
     "purpose": "Understand how traffic reaches and moves through a system.",
     "whyItMatters": "Networking choices decide latency, blast radius, and where security and routing policy live.",
     "subcategories": [
@@ -197,12 +207,12 @@
         "title": "CDN Systems",
         "topics": [
           { "title": "CDN vs No CDN", "entity": "cdn-vs-no-cdn" },
+          { "title": "CDN and Edge Caching Strategies", "entity": "cdn-and-edge-caching" },
           { "title": "Cloudflare", "entity": "cloudflare-edge-platform" },
           { "title": "CloudFront" },
           { "title": "Fastly" },
           { "title": "Akamai" },
-          { "title": "Multi-CDN Strategies" },
-          { "title": "Edge Caching Models" }
+          { "title": "Multi-CDN Strategies" }
         ]
       },
       {
@@ -222,8 +232,10 @@
     "id": "databases",
     "number": 5,
     "title": "Databases",
-    "priority": "Critical",
-    "purpose": "Match data models, consistency and scaling behaviour to the workload.",
+    "cluster": "core-infrastructure",
+    "axis": "domain",
+    "badge": "Core",
+    "purpose": "Match data models, consistency and scaling behavior to the workload.",
     "whyItMatters": "Data outlives code. Database decisions are the hardest to migrate away from and drive most availability and consistency tradeoffs.",
     "subcategories": [
       {
@@ -273,25 +285,32 @@
     "id": "storage",
     "number": 6,
     "title": "Storage Systems",
+    "cluster": "core-infrastructure",
+    "axis": "domain",
     "purpose": "Choose object, block and file storage by access pattern, durability and cost.",
     "whyItMatters": "Storage is often the largest line item that nobody owns. Access patterns, egress and lifecycle rules matter more than the vendor.",
     "subcategories": [
       {
         "id": "object-storage",
-        "title": "Object Storage",
+        "title": "Object Storage & Edge Caching",
         "topics": [
+          { "title": "Object vs Block vs File Storage", "entity": "object-vs-block-vs-file-storage" },
           { "title": "Amazon S3", "entity": "amazon-s3" },
           { "title": "Cloudflare R2", "entity": "cloudflare-r2" },
           { "title": "S3 vs R2", "entity": "s3-vs-r2" },
-          { "title": "Azure Blob" },
-          { "title": "Google Cloud Storage" },
-          { "title": "Object Storage vs File Storage" }
+          { "title": "Data Lakehouse Formats: Iceberg vs Delta", "entity": "data-lakehouse-formats-iceberg-vs-delta" },
+          { "title": "Backup & Storage Lifecycle Tiering", "entity": "backup-rpo-rto-tiering" },
+          { "title": "CDN and Edge Caching Strategies", "entity": "cdn-and-edge-caching" }
         ]
       },
       {
         "id": "block-storage",
         "title": "Block Storage",
-        "topics": [{ "title": "EBS" }, { "title": "Persistent Disks" }, { "title": "Managed Volumes" }]
+        "topics": [
+          { "title": "Amazon EBS & Cloud Block Storage", "entity": "amazon-ebs" },
+          { "title": "Persistent Disks" },
+          { "title": "Managed Volumes" }
+        ]
       },
       {
         "id": "file-storage",
@@ -304,6 +323,8 @@
     "id": "messaging",
     "number": 7,
     "title": "Messaging & Events",
+    "cluster": "core-infrastructure",
+    "axis": "domain",
     "purpose": "Decide when and how components communicate asynchronously.",
     "whyItMatters": "Queues and streams decouple teams and absorb load, but they move failure handling, ordering and consistency into your design.",
     "subcategories": [
@@ -349,6 +370,8 @@
     "id": "security",
     "number": 8,
     "title": "Security Architecture",
+    "cluster": "cross-cutting",
+    "axis": "domain",
     "purpose": "Design identity, access, network isolation and secrets handling as architecture, not afterthoughts.",
     "whyItMatters": "Security decisions define trust boundaries. Getting them wrong rarely shows up until an incident, and fixing them later touches every service.",
     "subcategories": [
@@ -398,6 +421,9 @@
     "id": "reliability",
     "number": 9,
     "title": "Reliability Engineering",
+    "cluster": "cross-cutting",
+    "axis": "domain",
+    "badge": "Core",
     "purpose": "Treat availability and recovery as business properties with explicit targets and costs.",
     "whyItMatters": "Every additional nine costs more than the last. Reliability work pays off only when targets match what the business actually loses during downtime.",
     "subcategories": [
@@ -417,7 +443,7 @@
         "topics": [
           { "title": "RTO and RPO", "entity": "rto-and-rpo" },
           { "title": "Active Active vs Active Passive", "entity": "active-active-vs-active-passive" },
-          { "title": "Backups" },
+          { "title": "Backup & Storage Lifecycle Tiering", "entity": "backup-rpo-rto-tiering" },
           { "title": "Failover" },
           { "title": "Pilot Light" },
           { "title": "Warm Standby" }
@@ -438,7 +464,9 @@
     "id": "observability",
     "number": 10,
     "title": "Observability",
-    "purpose": "Make system behaviour understandable through metrics, logs and traces.",
+    "cluster": "cross-cutting",
+    "axis": "domain",
+    "purpose": "Make system behavior understandable through metrics, logs and traces.",
     "whyItMatters": "Distributed systems fail in ways you cannot predict. Observability decides how long it takes to find out what happened.",
     "subcategories": [
       {
@@ -485,6 +513,8 @@
     "id": "platform-engineering",
     "number": 11,
     "title": "Platform Engineering",
+    "cluster": "cross-cutting",
+    "axis": "domain",
     "purpose": "Design internal platforms that reduce cognitive load without becoming a bottleneck.",
     "whyItMatters": "A platform is a product for engineers. Done well it standardizes deployment and security; done badly it becomes a ticket queue.",
     "subcategories": [
@@ -519,6 +549,8 @@
     "id": "performance",
     "number": 12,
     "title": "Performance Engineering",
+    "cluster": "cross-cutting",
+    "axis": "domain",
     "purpose": "Improve latency and throughput while keeping cost and complexity visible.",
     "whyItMatters": "Every performance technique trades something: freshness for caching, consistency for replicas, simplicity for sharding.",
     "subcategories": [
@@ -527,6 +559,7 @@
         "title": "Application Performance",
         "topics": [
           { "title": "Caching", "entity": "caching" },
+          { "title": "Semantic Caching", "entity": "semantic-caching" },
           { "title": "Compression" },
           { "title": "Connection Reuse" },
           { "title": "Query Optimization" }
@@ -537,6 +570,7 @@
         "title": "Network Performance",
         "topics": [
           { "title": "CDN Optimization", "entity": "cdn-vs-no-cdn" },
+          { "title": "CDN and Edge Caching", "entity": "cdn-and-edge-caching" },
           { "title": "TCP Optimization" },
           { "title": "TLS Optimization" }
         ]
@@ -557,7 +591,8 @@
     "id": "cost",
     "number": 13,
     "title": "Cost Optimization",
-    "priority": "Extremely valuable",
+    "cluster": "cross-cutting",
+    "axis": "domain",
     "purpose": "Treat cloud cost as an ongoing architectural discipline.",
     "whyItMatters": "Cost is a design property. Unit economics show whether growth makes the business healthier or just makes the bill bigger.",
     "subcategories": [
@@ -566,7 +601,7 @@
         "title": "FinOps",
         "topics": [
           { "title": "Unit Economics", "entity": "unit-economics" },
-          { "title": "Cloud Spend Analysis" },
+          { "title": "Cloud Cost & FinOps Review", "entity": "cloud-cost-and-finops-review" },
           { "title": "Chargebacks" },
           { "title": "Showbacks" }
         ]
@@ -576,9 +611,9 @@
         "title": "Optimization Guides",
         "topics": [
           { "title": "CDN Offloading", "entity": "cdn-vs-no-cdn" },
+          { "title": "Backup & Storage Lifecycle Tiering", "entity": "backup-rpo-rto-tiering" },
           { "title": "Reserved Instances" },
-          { "title": "Spot Instances" },
-          { "title": "Storage Tiering" }
+          { "title": "Spot Instances" }
         ]
       },
       {
@@ -596,31 +631,45 @@
     "id": "ai-infrastructure",
     "number": 14,
     "title": "AI Infrastructure",
-    "purpose": "Make model hosting, retrieval and inference decisions as architecture decisions.",
+    "cluster": "core-infrastructure",
+    "axis": "domain",
+    "badge": "Advanced",
+    "purpose": "Make model hosting, retrieval, GPU sizing, and inference decisions as architecture decisions.",
     "whyItMatters": "Inference economics, latency and data governance behave differently from ordinary web workloads and change quickly.",
     "subcategories": [
       {
         "id": "llm-platforms",
-        "title": "LLM Platforms",
-        "topics": [{ "title": "OpenAI" }, { "title": "Anthropic" }, { "title": "Azure OpenAI" }, { "title": "Google Gemini" }]
+        "title": "LLM Platforms & Economics",
+        "topics": [
+          { "title": "Hosted Models vs Self-Hosted", "entity": "hosted-vs-self-hosted-models" },
+          { "title": "LLM Latency, TTFT & Token Economics", "entity": "llm-latency-and-token-economics" },
+          { "title": "AI & LLM Production Readiness Review", "entity": "ai-workload-architecture-review" }
+        ]
       },
       {
         "id": "inference",
         "title": "Inference Infrastructure",
-        "topics": [{ "title": "GPUs" }, { "title": "TPUs" }, { "title": "Inference Gateways" }]
+        "topics": [
+          { "title": "GPU Sizing, Quantization & Batching", "entity": "gpu-sizing-and-batching" },
+          { "title": "AI Inference Gateway", "entity": "ai-inference-gateway" },
+          { "title": "Semantic Caching for LLMs", "entity": "semantic-caching" }
+        ]
       },
       {
         "id": "vector-databases",
-        "title": "Vector Databases",
-        "topics": [{ "title": "Vector Databases", "entity": "vector-databases" }]
+        "title": "Vector Databases & Retrieval",
+        "topics": [
+          { "title": "Vector Databases", "entity": "vector-databases" },
+          { "title": "Vector Database vs pgvector", "entity": "vector-db-vs-pgvector" }
+        ]
       },
       {
         "id": "ai-decisions",
-        "title": "Decision Topics",
+        "title": "Decision, Quality & Safety",
         "topics": [
-          { "title": "RAG vs Fine Tuning", "entity": "rag-vs-fine-tuning" },
-          { "title": "Hosted Models vs Self Hosted", "entity": "hosted-vs-self-hosted-models" },
-          { "title": "Vector DB Selection", "entity": "vector-databases" }
+          { "title": "RAG vs Fine-Tuning", "entity": "rag-vs-fine-tuning" },
+          { "title": "LLM Evaluation and Guardrails", "entity": "llm-evaluation-and-guardrails" },
+          { "title": "Prompt Injection & RAG Data Leakage", "entity": "prompt-injection-and-data-leakage" }
         ]
       }
     ]
@@ -629,7 +678,8 @@
     "id": "failure-patterns",
     "number": 15,
     "title": "Failure Pattern Library",
-    "priority": "High",
+    "cluster": "decision-tools",
+    "axis": "artifact-type",
     "purpose": "Learn how architectures fail before you experience it in production.",
     "whyItMatters": "Failure patterns repeat across companies. Each entry links back to the decisions that create or amplify it.",
     "subcategories": [
@@ -659,6 +709,7 @@
         "topics": [
           { "title": "Secret Sprawl", "entity": "secret-sprawl" },
           { "title": "Exposed Buckets", "entity": "exposed-buckets" },
+          { "title": "Prompt Injection & RAG Data Leakage", "entity": "prompt-injection-and-data-leakage" },
           { "title": "Credential Reuse" }
         ]
       },
@@ -677,16 +728,20 @@
     "id": "architecture-reviews",
     "number": 16,
     "title": "Architecture Reviews",
-    "purpose": "Deterministic assessment frameworks matched to organizational stage.",
+    "cluster": "decision-tools",
+    "axis": "artifact-type",
+    "purpose": "Deterministic assessment frameworks matched to organizational stage and workload.",
     "whyItMatters": "The right architecture for five engineers is the wrong one for five hundred. Reviews ask the questions that matter at each stage.",
     "subcategories": [
       {
         "id": "reviews",
-        "title": "Reviews by Stage",
+        "title": "Reviews by Stage & Discipline",
         "topics": [
           { "title": "Startup Review (0–10 engineers, 0–100K users)", "entity": "startup-architecture-review" },
           { "title": "Growth Company Review (10–100 engineers, 100K–10M users)", "entity": "growth-architecture-review" },
-          { "title": "Enterprise Review (100+ engineers, global systems)", "entity": "enterprise-architecture-review" }
+          { "title": "Enterprise Review (100+ engineers, global systems)", "entity": "enterprise-architecture-review" },
+          { "title": "AI & LLM Production Readiness Review", "entity": "ai-workload-architecture-review" },
+          { "title": "Cloud Cost & FinOps Architecture Review", "entity": "cloud-cost-and-finops-review" }
         ]
       }
     ]
@@ -695,6 +750,8 @@
     "id": "decision-frameworks",
     "number": 17,
     "title": "Decision Frameworks",
+    "cluster": "decision-tools",
+    "axis": "artifact-type",
     "purpose": "The reasoning engine: tools for evaluating choices under uncertainty.",
     "whyItMatters": "Frameworks make assumptions explicit, so decisions can be reviewed and revisited instead of relitigated.",
     "subcategories": [
@@ -717,18 +774,25 @@
     "id": "case-studies",
     "number": 18,
     "title": "Case Study Library",
+    "cluster": "decision-tools",
+    "axis": "artifact-type",
     "purpose": "Structured analysis of public real-world systems, linked to the decisions they illustrate.",
     "whyItMatters": "Case studies show how decisions play out at scale. Each one separates what is publicly documented from Atlas interpretation.",
     "subcategories": [
       {
         "id": "companies",
-        "title": "Companies",
+        "title": "Companies & Systems",
         "topics": [
+          { "title": "Amazon Prime Video: Monolith Consolidation", "entity": "amazon-prime-video-monolith-consolidation" },
+          { "title": "Shopify: Modular Monolith at Scale", "entity": "shopify-modular-monolith" },
+          { "title": "Stripe: Payments Reliability & Idempotency", "entity": "stripe-payments-reliability-and-idempotency" },
+          { "title": "Discord: Scaling Trillions of Messages", "entity": "discord-database-migration-cassandra-to-scylla" },
+          { "title": "Slack: Scaling MySQL with Vitess", "entity": "slack-vitess-mysql-sharding" },
+          { "title": "AWS US-EAST-1 (Nov 2020): Kinesis Cascade", "entity": "aws-kinesis-2020-cascade-study" },
           { "title": "Cloudflare: Anycast, CDN, WAF, Workers", "entity": "cloudflare-edge-platform" },
           { "title": "GitHub: Monolith Evolution", "entity": "github-monolith-evolution" },
           { "title": "Netflix: Chaos Engineering", "entity": "netflix-chaos-engineering" },
-          { "title": "Amazon: Service Oriented Architecture", "entity": "amazon-service-oriented-architecture" },
-          { "title": "Stripe: Payments Reliability and API Design" }
+          { "title": "Amazon: Service Oriented Architecture", "entity": "amazon-service-oriented-architecture" }
         ]
       }
     ]
@@ -737,7 +801,8 @@
     "id": "knowledge-graph",
     "number": 19,
     "title": "Knowledge Graph",
-    "priority": "Highest strategic importance",
+    "cluster": "interactive-tool",
+    "axis": "tool",
     "purpose": "Every decision is interconnected. The graph links problems, decisions, technologies, patterns and failures.",
     "whyItMatters": "The relationships are the product. They let you move from a problem to the decisions it implies and the failures those decisions risk.",
     "subcategories": [

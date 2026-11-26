@@ -14,7 +14,7 @@ const fixture = JSON.parse(
     "utf8",
   ),
 ) as ScenarioContentFile;
-const stateTemplate = fixture.definition.states["state-normal"]!;
+const stateTemplate = fixture.definition.states[fixture.definition.initial_state_id]!;
 const actionTemplate = fixture.definition.actions["action-check-logs"]!;
 
 const CATEGORIES: ViolationCategory[] = [

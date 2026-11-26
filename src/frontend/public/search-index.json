@@ -1,15 +1,43 @@
 [
   {
-    "slug": "aws-us-east-1-2021-kinesis",
-    "title": "AWS US-EAST-1 Kinesis Overload and Cascading Failure",
-    "summary": "A capacity management error in AWS US-EAST-1 caused Amazon Kinesis to become overloaded, triggering a cascading failure across multiple dependent AWS services including Cognito, CloudWatch, and Lambda. The incident lasted approximately seven hours and affected a large number of customers.",
+    "slug": "ai-rag-2026-permission-leak",
+    "title": "Multi-Tenant RAG ACL Bypass and Agent Token Runaway (Composite Case)",
+    "summary": "A composite educational reconstruction based on common production LLM/RAG failure modes documented in the OWASP Top 10 for LLM Applications. A vector schema refactor silently dropped the tenant_id ACL filter on HNSW queries while removing an agent retry cap, causing cross-tenant document leakage and a 14x LLM token spike.",
+    "skill_tags": [
+      "ai-security",
+      "rag-acls",
+      "inference-gateway",
+      "finops"
+    ],
+    "failure_domain": "deployment-rollout",
+    "severity": "sev1",
+    "org": "OpsAtlas AI Architecture Lab"
+  },
+  {
+    "slug": "aws-us-east-1-2021-network-scaling",
+    "title": "AWS US-EAST-1 Internal Network Scaling Surge and Control-Plane Outage",
+    "summary": "An automated capacity-scaling activity on the internal AWS network in US-EAST-1 triggered an unexpected surge of connection activity that overwhelmed network devices bridging the internal AWS network and the main AWS network. The resulting congestion impaired internal DNS and control-plane APIs, compounded by a client backoff defect during recovery.",
+    "skill_tags": [
+      "network",
+      "capacity-management",
+      "cascading-failures",
+      "retry-backoff"
+    ],
+    "failure_domain": "network-config",
+    "severity": "sev1",
+    "org": "Amazon Web Services"
+  },
+  {
+    "slug": "aws-us-east-1-2020-kinesis",
+    "title": "AWS US-EAST-1 Kinesis Thread-Limit Exhaustion and Cascading Failure",
+    "summary": "A routine capacity addition to the Amazon Kinesis front-end fleet in US-EAST-1 caused every front-end server to exceed an operating-system thread-count limit. Servers failed to construct valid shard-map caches, degrading Kinesis Data Streams and cascading into dependent AWS services including Cognito, CloudWatch, EventBridge, and Lambda.",
     "skill_tags": [
       "capacity-management",
       "cascading-failures",
       "observability",
       "cloud-operations"
     ],
-    "failure_domain": "retry-storm",
+    "failure_domain": "resource-exhaustion",
     "severity": "sev1",
     "org": "Amazon Web Services"
   },

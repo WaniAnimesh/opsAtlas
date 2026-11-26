@@ -6,10 +6,12 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { buildGraph, type AtlasGraph, type GraphPayload } from "./graph";
-import { TYPE_ORDER } from "./meta";
-import { journeyToSearchDoc, toSearchDoc, type SearchDoc } from "./search";
+import { entityHref, estimateReadMinutes, journeyHref, TYPE_META, TYPE_ORDER } from "./meta";
+import { ENTRY_QUESTIONS, JOURNEY_TARGET_PREFIX } from "./questions";
+import { incidentToSearchDoc, journeyToSearchDoc, toSearchDoc, type SearchDoc } from "./search";
 import type { AtlasContent, AtlasEntity, EntityType, Journey, Layer } from "./types";
 import { validateAtlas } from "./validate";
+import { listIncidents } from "../content";
 
 export function getAtlasDir(): string {
   const override = process.env["OPSATLAS_ATLAS_DIR"];
@@ -92,20 +94,78 @@ export function entitiesInLayer(layerId: string): AtlasEntity[] {
     .sort((a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type) || a.title.localeCompare(b.title));
 }
 
+/** Number of pages (primary or secondary members) per layer id. */
+export function layerPageCounts(): Record<string, number> {
+  return Object.fromEntries(getAtlas().layers.map((l) => [l.id, entitiesInLayer(l.id).length]));
+}
+
+export interface QuestionLink {
+  question: string;
+  href: string;
+  entityType: EntityType | "journey";
+  typeLabel: string;
+  readMinutes: number;
+}
+
+/** Entry questions resolved to page links with type badge and read time; missing targets are dropped. */
+export function entryQuestionLinks(): QuestionLink[] {
+  const atlas = getAtlas();
+  return ENTRY_QUESTIONS.flatMap<QuestionLink>(({ question, target }) => {
+    if (target.startsWith(JOURNEY_TARGET_PREFIX)) {
+      const id = target.slice(JOURNEY_TARGET_PREFIX.length);
+      const j = atlas.journeys.find((x) => x.id === id);
+      return j
+        ? [
+            {
+              question,
+              href: journeyHref(id),
+              entityType: "journey" as const,
+              typeLabel: `${j.steps.length}-Step Journey`,
+              readMinutes: j.estimatedMinutes ?? Math.max(6, j.steps.length * 2),
+            },
+          ]
+        : [];
+    }
+    const entity = atlas.graph.nodes.get(target);
+    return entity
+      ? [
+          {
+            question,
+            href: entityHref(entity),
+            entityType: entity.type,
+            typeLabel: TYPE_META[entity.type].label,
+            readMinutes: estimateReadMinutes(entity),
+          },
+        ]
+      : [];
+  });
+}
+
 export function getJourney(id: string): Journey | null {
   return getAtlas().journeys.find((j) => j.id === id) ?? null;
 }
 
 export function journeysTouching(ids: ReadonlySet<string>): Journey[] {
-  return getAtlas().journeys.filter((j) => j.steps.some((s) => ids.has(s.entity)));
+  return getAtlas().journeys.filter(
+    (j) =>
+      j.steps.some((s) => ids.has(s.entity)) ||
+      (j.branchPoint?.branches.some((b) => b.steps.some((s) => ids.has(s.entity))) ?? false),
+  );
 }
 
 export function buildSearchDocs(): SearchDoc[] {
   const atlas = getAtlas();
+  const incidents = listIncidents().map(incidentToSearchDoc);
   return [
     ...atlas.entities.map((e) => toSearchDoc(e, atlas.layerById.get(e.layer)?.title)),
     ...atlas.journeys.map(journeyToSearchDoc),
+    ...incidents,
   ];
+}
+
+/** Compact autocomplete index for Hero search and global Cmd+K palette (drops full body to keep HTML payload lean). */
+export function buildQuickSearchDocs(): SearchDoc[] {
+  return buildSearchDocs().map((d) => ({ ...d, body: "" }));
 }
 
 /** Minimal node/edge payload for the client graph explorer. */

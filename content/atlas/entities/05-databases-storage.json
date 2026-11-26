@@ -61,7 +61,7 @@
     "lastReviewed": "2026-11-17",
     "sections": {
       "overview": "Both are mature, well-supported relational databases available as managed services on every major cloud. PostgreSQL emphasizes standards compliance, extensibility and rich data types. MySQL (InnoDB) emphasizes simplicity, read performance and a long history of large-scale web use.",
-      "whenToUse": ["PostgreSQL: complex queries, JSONB, geospatial (PostGIS), extensions, strict SQL behaviour.", "MySQL: simple high-volume OLTP, existing MySQL expertise, ecosystems built around it (e.g. Vitess for sharding)."],
+      "whenToUse": ["PostgreSQL: complex queries, JSONB, geospatial (PostGIS), extensions, strict SQL behavior.", "MySQL: simple high-volume OLTP, existing MySQL expertise, ecosystems built around it (e.g. Vitess for sharding)."],
       "whenNotToUse": ["Neither is wrong for typical web applications; team experience usually matters more than feature differences."],
       "operations": "PostgreSQL requires attention to vacuum and connection management (connection poolers are common). MySQL replication and its sharding ecosystem are very mature.",
       "summary": "Pick the one your team operates well. Prefer PostgreSQL for feature-rich data needs, MySQL where its scaling ecosystem or existing expertise matters."
@@ -391,7 +391,193 @@
       "summary": "A cost lever for egress-heavy storage."
     },
     "relations": [
-      { "type": "related-to", "target": "cloudflare-edge-platform", "note": "Part of Cloudflare's developer platform." }
+      { "type": "related-to", "target": "cloudflare-edge-platform", "note": "Part of Cloudflare's developer platform." },
+      { "type": "related-to", "target": "object-vs-block-vs-file-storage", "note": "An egress-free object storage option." }
+    ]
+  },
+  {
+    "id": "object-vs-block-vs-file-storage",
+    "title": "Object vs Block vs File Storage",
+    "type": "decision",
+    "layer": "storage",
+    "subcategory": "object-storage",
+    "secondaryLayers": ["architecture-decisions", "cost"],
+    "description": "Choosing between object stores (S3/R2), block volumes (EBS/PD), and shared POSIX file systems (EFS/NFS) based on access pattern, latency, and cost.",
+    "question": "Should we store this data in object, block, or file storage?",
+    "tags": ["object storage", "block storage", "file storage", "s3", "ebs", "efs", "storage"],
+    "aliases": ["object vs block storage", "object vs file storage", "storage selection"],
+    "problems": ["which cloud storage type should we use", "our storage costs are too high"],
+    "difficulty": "orientation",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sections": {
+      "overview": "Cloud storage divides into three models: object storage (HTTP key-value blobs with high durability and lowest $/GB), block storage (low-latency raw volumes attached to a compute instance, used by databases), and file storage (shared hierarchical POSIX file systems mounted by multiple instances simultaneously).",
+      "context": "Picking the wrong storage tier multiplies cost and creates operational pain — for example, running a relational database on shared NFS or storing terabytes of media files on attached block volumes.",
+      "whenToUse": ["Object: immutable blobs, media, backups, logs, data lakes, static assets.", "Block: databases, boot disks, workloads needing low-latency random read/write IOPS.", "File: legacy apps requiring POSIX locking, shared ML training datasets, or multi-node read/write directories."],
+      "whenNotToUse": ["File storage when object storage + HTTP APIs will work; managed NFS is 5x–10x pricier per GB.", "Block storage for data that needs to be shared concurrently across many instances."],
+      "cost": "Object storage is the cheapest per GB (especially with lifecycle tiering), block storage bills for provisioned volume size and IOPS regardless of fullness, and managed file storage carries the highest $/GB premium.",
+      "failureModes": ["Unbounded block volume over-provisioning.", "Publicly exposed object buckets without account-level access blocks."],
+      "summary": "Default to object storage for application artifacts and analytics data, block storage for stateful databases, and file storage only when shared POSIX semantics are truly required."
+    },
+    "tradeoffs": {
+      "options": ["Object Storage", "Block Storage", "File Storage (NFS/EFS)"],
+      "rows": [
+        { "dimension": "Cost", "values": ["Lowest $/GB; pay per use", "Medium; pay for provisioned capacity & IOPS", "Highest $/GB"] },
+        { "dimension": "Performance", "values": ["High throughput; tens of ms first-byte latency", "Sub-millisecond random IOPS", "Millisecond latency; metadata-heavy ops degrade"] },
+        { "dimension": "Scalability", "values": ["Virtually unlimited; multi-AZ durable", "Bounded per volume; usually single-AZ", "Elastic across many instances"] },
+        { "dimension": "Flexibility", "values": ["HTTP APIs; no in-place byte edits", "Full filesystem control on one host", "Shared POSIX directory tree"] }
+      ]
+    },
+    "guidance": [
+      { "option": "Object Storage", "chooseWhen": ["Backups, media, logs, data lakes", "Need multi-AZ durability and lifecycle tiering"] },
+      { "option": "Block Storage", "chooseWhen": ["Databases and transactional storage", "Low-latency random I/O"] },
+      { "option": "File Storage (NFS/EFS)", "chooseWhen": ["Legacy apps needing shared POSIX mounts", "Shared read/write directories across hosts"] }
+    ],
+    "relations": [
+      { "type": "evaluates", "target": "amazon-s3", "note": "Canonical cloud object store." },
+      { "type": "evaluates", "target": "amazon-ebs", "note": "Canonical cloud block store." },
+      { "type": "introduces-risk", "target": "exposed-buckets", "note": "Object storage requires strict default-private policies." },
+      { "type": "precedes", "target": "backup-rpo-rto-tiering", "note": "Storage tier choice feeds directly into backup and archival design." }
+    ]
+  },
+  {
+    "id": "data-lakehouse-formats-iceberg-vs-delta",
+    "title": "Data Lakehouse Formats: Apache Iceberg vs Delta Lake",
+    "type": "comparison",
+    "layer": "storage",
+    "subcategory": "object-storage",
+    "secondaryLayers": ["databases"],
+    "description": "Comparing open table formats that bring ACID transactions, schema evolution, and time travel to Parquet files on object storage.",
+    "question": "Should we standardize our data lakehouse tables on Apache Iceberg or Delta Lake?",
+    "tags": ["iceberg", "delta lake", "lakehouse", "parquet", "object storage", "analytics"],
+    "aliases": ["Iceberg vs Delta", "Apache Iceberg vs Delta Lake"],
+    "problems": ["which open table format should we pick for our data lake", "how do we avoid data warehouse lock-in"],
+    "difficulty": "decision",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sections": {
+      "overview": "Open table formats layer a transactional metadata log over immutable Parquet files in object storage (S3, GCS, R2). Both Apache Iceberg and Delta Lake solve Hive-era problems: atomic writes, schema evolution, partition evolution, and time-travel queries without copying data into a proprietary warehouse.",
+      "context": "Because both formats now support broad interoperability (and bridging layers like UniForm / XTable exist), the decision usually hinges on your dominant query engines and vendor ecosystem rather than missing core features.",
+      "whenToUse": ["Apache Iceberg: multi-engine environments (Snowflake, Trino, BigQuery, Athena, Spark, Flink) prioritizing vendor-neutral governance and hidden partitioning.", "Delta Lake: Databricks-centric Spark workloads that rely deeply on Unity Catalog, Photon, and Liquid Clustering."],
+      "whenNotToUse": ["Neither is necessary if your total analytics data is under a few hundred GB and fits cleanly inside PostgreSQL or a single managed warehouse."],
+      "operations": "Both formats require scheduled table maintenance: small-file compaction, snapshot expiration, and orphan-file cleanup to keep query latency and object-store costs bounded.",
+      "summary": "Choose Iceberg for broad multi-engine portability across clouds; choose Delta Lake when Databricks and Spark are your primary analytics platform."
+    },
+    "tradeoffs": {
+      "options": ["Apache Iceberg", "Delta Lake"],
+      "rows": [
+        { "dimension": "Flexibility", "values": ["Broadest native multi-engine & cross-cloud support", "Deepest native integration in Spark / Databricks"] },
+        { "dimension": "Performance", "values": ["Strong pruning with hidden partitioning", "Strong with Z-ordering / Liquid Clustering and Photon"] },
+        { "dimension": "Operations", "values": ["Catalog selection (REST, Glue, Nessie) + compaction", "Managed auto-optimize in Databricks; manual outside"] },
+        { "dimension": "Organizational Fit", "values": ["Multi-vendor data platforms", "Databricks-standardized teams"] }
+      ]
+    },
+    "guidance": [
+      { "option": "Apache Iceberg", "chooseWhen": ["Querying from Snowflake, Trino, BigQuery, Athena, and Spark", "Avoiding single-vendor catalog lock-in"] },
+      { "option": "Delta Lake", "chooseWhen": ["Standardized on Databricks and Apache Spark", "Want turnkey Unity Catalog and auto-compaction"] }
+    ],
+    "relations": [
+      { "type": "depends-on", "target": "amazon-s3", "note": "Open table formats store Parquet data and metadata on object storage." },
+      { "type": "related-to", "target": "object-vs-block-vs-file-storage", "note": "Built on immutable object storage economics." },
+      { "type": "related-to", "target": "build-vs-buy", "note": "Balances open-format portability against turnkey warehouse convenience." }
+    ]
+  },
+  {
+    "id": "backup-rpo-rto-tiering",
+    "title": "Backup and Storage Lifecycle Tiering for RPO/RTO",
+    "type": "decision",
+    "layer": "storage",
+    "subcategory": "object-storage",
+    "secondaryLayers": ["reliability", "cost"],
+    "description": "Aligning backup frequency, cross-region replication, immutability, and archival storage tiers with recovery objectives and compliance budgets.",
+    "question": "How should we design backup tiering and lifecycle rules to meet RPO, RTO, and cost targets?",
+    "tags": ["backups", "rpo", "rto", "glacier", "lifecycle", "ransomware", "disaster recovery"],
+    "aliases": ["storage tiering", "backup tiering", "object lock"],
+    "problems": ["our archival storage bill keeps growing", "how do we design ransomware-resistant backups"],
+    "difficulty": "operational",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sections": {
+      "overview": "Storage lifecycle tiering automatically transitions objects from hot standard storage to infrequent-access and deep-archive tiers as data ages. Combined with continuous WAL archiving (for low RPO) and immutable Object Lock (for ransomware protection), tiering cuts storage bills by 70–90% while preserving compliance retention.",
+      "context": "Deep archival tiers are extraordinarily cheap to store but expensive and slow to restore (hours for bulk retrieval). Placing operational backups needed for a 15-minute RTO into deep archive silently breaks your recovery guarantee.",
+      "whenToUse": ["Hot/Warm tiers: recent operational backups (7–30 days) required for fast RTO restores.", "Deep archive (Glacier Deep Archive / Coldline): multi-year audit logs and compliance archives rarely read.", "Immutable Object Lock + separate AWS account: critical database backups to survive credential compromise."],
+      "whenNotToUse": ["Archival tiers for small objects (<128KB) where transition fees and minimum storage duration charges exceed savings."],
+      "cost": "Always model retrieval fees, minimum storage durations (90–180 days), and per-object transition costs before enabling aggressive lifecycle rules.",
+      "failureModes": ["Untested restores that fail during an actual incident.", "Storing backups in the same compromised account without WORM immutability."],
+      "summary": "Keep recent RTO-critical backups hot and immutable in an isolated account; push aged compliance data to deep archive only after verifying retrieval SLAs."
+    },
+    "tradeoffs": {
+      "options": ["Hot / Warm Standard Backups", "Tiered Lifecycle + Deep Archive"],
+      "rows": [
+        { "dimension": "Cost", "values": ["Higher steady $/GB; zero retrieval delay fees", "Up to 80–90% cheaper $/GB; retrieval and min-duration fees"] },
+        { "dimension": "Reliability", "values": ["Fast minutes-level RTO restores", "Hours-long restore times from deep archive"] },
+        { "dimension": "Operations", "values": ["Simple restore drills", "Must manage lifecycle rules and restore workflows"] },
+        { "dimension": "Security", "values": ["Needs WORM lock + separate account", "Ideal for immutable compliance retention"] }
+      ]
+    },
+    "guidance": [
+      { "option": "Hot / Warm Standard Backups", "chooseWhen": ["Tight RTO (minutes to 1 hour)", "Short retention windows (7–30 days)"] },
+      { "option": "Tiered Lifecycle + Deep Archive", "chooseWhen": ["Multi-year compliance or audit retention", "Large immutable logs and snapshots"] }
+    ],
+    "relations": [
+      { "type": "depends-on", "target": "rto-and-rpo", "note": "Recovery targets determine which backups can move to cold tiers." },
+      { "type": "related-to", "target": "amazon-s3", "note": "Lifecycle policies and Object Lock live on object storage." },
+      { "type": "prevents", "target": "single-point-of-failure", "note": "Cross-region immutable backups prevent catastrophic data loss." }
+    ]
+  },
+  {
+    "id": "cdn-and-edge-caching",
+    "title": "CDN and Edge Caching Strategies",
+    "type": "pattern",
+    "layer": "storage",
+    "subcategory": "object-storage",
+    "secondaryLayers": ["networking", "performance", "cost"],
+    "description": "Serving static and cacheable dynamic content from edge POPs using Cache-Control, stale-while-revalidate, and origin shielding.",
+    "tags": ["cdn", "edge caching", "cache-control", "origin shield", "egress", "stale-while-revalidate"],
+    "aliases": ["edge caching", "origin shield"],
+    "problems": ["our origin is overloaded by static or read-heavy traffic", "our cloud egress fees are too high"],
+    "difficulty": "decision",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sections": {
+      "overview": "Edge caching places copies of immutable assets (hashed JS/CSS, images, video chunks) and cacheable API responses in Points of Presence close to users. Paired with Origin Shielding (a collapsed mid-tier cache) and stale-while-revalidate headers, it slashes origin load, cloud egress bills, and global TTFB.",
+      "whenToUse": ["Public static assets, media delivery, marketing pages, and shared read-heavy API responses.", "Origins hosted in cloud providers with high internet egress fees."],
+      "whenNotToUse": ["Authenticated, user-specific responses unless carefully keyed or strictly marked private/no-store."],
+      "implementation": ["Use content-hashed filenames with `Cache-Control: public, max-age=31536000, immutable` for static assets.", "Enable origin shielding and request collapsing to protect origins on cache misses.", "Use `stale-while-revalidate` and `stale-if-error` to survive brief origin blips."],
+      "failureModes": ["Accidentally caching authenticated user responses at the edge and leaking PII.", "Cache-stampede origin overload after a global purge."],
+      "summary": "Cache immutable assets aggressively at the edge with content hashes, add origin shielding, and guard authenticated routes with strict Vary/private headers."
+    },
+    "relations": [
+      { "type": "implements", "target": "cdn-vs-no-cdn", "note": "Operationalizes a CDN decision with concrete caching headers." },
+      { "type": "prevents", "target": "thundering-herd", "note": "Request collapsing and stale-while-revalidate absorb cache-expiry bursts." },
+      { "type": "related-to", "target": "s3-vs-r2", "note": "Edge caching drastically cuts origin egress bills." },
+      { "type": "related-to", "target": "cloudflare-edge-platform", "note": "Global edge network implementation." }
+    ]
+  },
+  {
+    "id": "amazon-ebs",
+    "title": "Amazon EBS and Cloud Block Storage",
+    "type": "technology",
+    "layer": "storage",
+    "subcategory": "block-storage",
+    "description": "Network-attached block volumes providing durable, low-latency random I/O and snapshot backups for virtual machines and stateful workloads.",
+    "tags": ["ebs", "block storage", "iops", "gp3", "io2", "aws", "volumes"],
+    "aliases": ["EBS", "Persistent Disk", "Managed Volumes"],
+    "difficulty": "orientation",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sources": [{ "title": "Amazon EBS documentation", "url": "https://docs.aws.amazon.com/ebs/", "publisher": "AWS" }],
+    "sections": {
+      "overview": "Cloud block storage (Amazon EBS, Google Persistent Disk, Azure Managed Disks) provides raw block devices attached over the data center network. Unlike local NVMe instance store, block volumes survive instance stops and support incremental snapshots to object storage.",
+      "whenToUse": ["Self-managed databases, Kafka brokers, search indexes, and VM boot volumes requiring predictable IOPS and throughput."],
+      "whenNotToUse": ["Static assets or large blob archives (use object storage).", "Shared concurrent file access across multiple compute nodes (unless using specialized cluster filesystems)."],
+      "cost": "Modern tiers like `gp3` decouple IOPS and throughput from volume size, avoiding the legacy anti-pattern of over-provisioning terabytes of disk just to buy IOPS.",
+      "summary": "Default to gp3-class block volumes for single-host stateful storage, and remember that standard volumes are zonal — pair with replication or cross-AZ failover for high availability."
+    },
+    "relations": [
+      { "type": "related-to", "target": "object-vs-block-vs-file-storage", "note": "Primary cloud block storage implementation." },
+      { "type": "related-to", "target": "regions-and-availability-zones", "note": "Most block volumes are bound to a single Availability Zone." },
+      { "type": "related-to", "target": "backup-rpo-rto-tiering", "note": "Incremental block snapshots persist to object storage for DR." }
     ]
   }
 ]

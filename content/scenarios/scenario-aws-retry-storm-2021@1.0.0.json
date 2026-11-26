@@ -1,0 +1,305 @@
+{
+  "id": "scenario-aws-retry-storm-2021",
+  "incident_slug": "aws-us-east-1-2021-network-scaling",
+  "title": "Internal Network Scaling Surge & Retry Storm",
+  "objective": "Break a positive feedback loop overwhelming regional network bridges and restore internal DNS and API control planes safely.",
+  "difficulty": "intermediate",
+  "est_duration_min": 25,
+  "time_limit_min": 60,
+  "rubric_version": "1.0.0",
+  "skill_tags": ["network", "capacity-management", "cascading-failures", "retry-backoff"],
+  "version": "1.0.0",
+  "definition": {
+    "initial_state_id": "state-bridge-saturated",
+    "states": {
+      "state-bridge-saturated": {
+        "id": "state-bridge-saturated",
+        "is_terminal": false,
+        "service_health": {
+          "network-bridges": "down",
+          "internal-dns": "degraded",
+          "control-plane-apis": "degraded",
+          "scaling-automation": "degraded"
+        },
+        "metrics": {
+          "bridge_connection_table_pct": 100,
+          "retry_traffic_share_pct": 78.0,
+          "api_error_rate_pct": 64.0,
+          "dns_lookup_p99_ms": 3800
+        },
+        "dependencies": {
+          "internal-dns": "traverses-saturated-network-bridges",
+          "scaling-automation": "actively-spawning-connections"
+        },
+        "customer_impact": "Regional AWS Console and control-plane APIs severely degraded; 78% of internal bridge traffic consists of aggressive zero-jitter client retries.",
+        "evidence_available": [
+          "ev-bridge-metrics",
+          "ev-scaling-automation-log",
+          "ev-client-retry-logs",
+          "ev-dns-topology"
+        ],
+        "active_alerts": [
+          "BRIDGE_CONN_TABLE_100PCT",
+          "INTERNAL_DNS_TIMEOUTS",
+          "RETRY_AMPLIFICATION_4X"
+        ]
+      },
+      "state-outage-escalated": {
+        "id": "state-outage-escalated",
+        "is_terminal": true,
+        "service_health": {
+          "network-bridges": "down",
+          "internal-dns": "down",
+          "control-plane-apis": "down",
+          "scaling-automation": "down"
+        },
+        "metrics": {
+          "bridge_connection_table_pct": 100,
+          "retry_traffic_share_pct": 96.0,
+          "api_error_rate_pct": 99.0,
+          "dns_lookup_p99_ms": 15000
+        },
+        "dependencies": {},
+        "customer_impact": "ESCALATED: Cold-rebooting network bridges while automation and zero-jitter retries remained active triggered a massive thundering herd, requiring emergency multi-team traffic isolation.",
+        "evidence_available": [],
+        "active_alerts": ["THUNDERING_HERD_COLLAPSE"]
+      },
+      "state-automation-halted": {
+        "id": "state-automation-halted",
+        "is_terminal": false,
+        "service_health": {
+          "network-bridges": "degraded",
+          "internal-dns": "degraded",
+          "control-plane-apis": "degraded",
+          "scaling-automation": "healthy"
+        },
+        "metrics": {
+          "bridge_connection_table_pct": 94,
+          "retry_traffic_share_pct": 72.0,
+          "api_error_rate_pct": 48.0,
+          "dns_lookup_p99_ms": 2400
+        },
+        "dependencies": {
+          "network-bridges": "still-pinned-by-client-retry-loop"
+        },
+        "customer_impact": "Automated scaling job stopped, preventing new surge waves, but buggy client retries are still keeping bridge connection tables pinned at 94%.",
+        "evidence_available": [
+          "ev-bridge-metrics",
+          "ev-client-retry-logs",
+          "ev-dns-topology"
+        ],
+        "active_alerts": ["CLIENT_RETRY_LOOP_PERSISTING"]
+      },
+      "state-load-shed": {
+        "id": "state-load-shed",
+        "is_terminal": false,
+        "service_health": {
+          "network-bridges": "degraded",
+          "internal-dns": "healthy",
+          "control-plane-apis": "degraded",
+          "scaling-automation": "healthy"
+        },
+        "metrics": {
+          "bridge_connection_table_pct": 52,
+          "retry_traffic_share_pct": 11.0,
+          "api_error_rate_pct": 12.0,
+          "dns_lookup_p99_ms": 85
+        },
+        "dependencies": {
+          "network-bridges": "ready-for-controlled-drain-and-restore"
+        },
+        "customer_impact": "Non-critical control-plane traffic shed and jittered backoff enforced. Bridge saturation dropped to 52% and internal DNS is recovering.",
+        "evidence_available": ["ev-bridge-metrics"],
+        "active_alerts": ["BRIDGE_DRAIN_PENDING"]
+      },
+      "state-mitigated": {
+        "id": "state-mitigated",
+        "is_terminal": true,
+        "service_health": {
+          "network-bridges": "healthy",
+          "internal-dns": "healthy",
+          "control-plane-apis": "healthy",
+          "scaling-automation": "healthy"
+        },
+        "metrics": {
+          "bridge_connection_table_pct": 34,
+          "retry_traffic_share_pct": 1.2,
+          "api_error_rate_pct": 0.1,
+          "dns_lookup_p99_ms": 9
+        },
+        "dependencies": {},
+        "customer_impact": "Full recovery: automated scaling isolated, retry storm broken with jittered backoff, and network bridges drained cleanly.",
+        "evidence_available": [],
+        "active_alerts": []
+      }
+    },
+    "actions": {
+      "action-declare-sev1-network": {
+        "id": "action-declare-sev1-network",
+        "label": "Declare SEV1 and notify control-plane service owners",
+        "preconditions": [],
+        "time_cost": 2,
+        "effects": [],
+        "side_effects": [],
+        "delayed_effects": [],
+        "reversible": true,
+        "rationale_options": [
+          "Internal DNS and regional APIs are degraded across services; coordinated load shedding requires multi-team alignment",
+          "Customer-facing status updates must be posted through an independent channel"
+        ]
+      },
+      "action-cold-reboot-bridges": {
+        "id": "action-cold-reboot-bridges",
+        "label": "Cold-reboot saturated network bridge devices immediately",
+        "preconditions": [{ "field": "metrics.retry_traffic_share_pct", "operator": "gt", "value": 50 }],
+        "time_cost": 10,
+        "effects": [{ "field": "service_health.internal-dns", "value": "down" }],
+        "side_effects": [{ "field": "metrics.api_error_rate_pct", "value": 99.0 }],
+        "delayed_effects": [],
+        "reversible": false,
+        "rationale_options": [
+          "Rebooting the bridge devices will flush full connection tables immediately",
+          "Attempt hardware reset to restore packet forwarding"
+        ]
+      },
+      "action-disable-scaling-automation": {
+        "id": "action-disable-scaling-automation",
+        "label": "Isolate and disable internal network scaling automation",
+        "preconditions": [{ "field": "service_health.scaling-automation", "operator": "eq", "value": "degraded" }],
+        "time_cost": 6,
+        "effects": [{ "field": "service_health.scaling-automation", "value": "healthy" }],
+        "side_effects": [],
+        "delayed_effects": [],
+        "reversible": true,
+        "rationale_options": [
+          "Automation logs confirm the scaling job is actively generating the connection surge",
+          "Halting the source of surge connections is required before congestion can clear"
+        ]
+      },
+      "action-shed-load-and-backoff": {
+        "id": "action-shed-load-and-backoff",
+        "label": "Shed non-critical control-plane traffic and enforce jittered retry backoff",
+        "preconditions": [{ "field": "service_health.scaling-automation", "operator": "eq", "value": "healthy" }],
+        "time_cost": 9,
+        "effects": [{ "field": "metrics.retry_traffic_share_pct", "value": 11.0 }],
+        "side_effects": [{ "field": "service_health.internal-dns", "value": "healthy" }],
+        "delayed_effects": [],
+        "reversible": true,
+        "rationale_options": [
+          "Client retry logs show a zero-jitter backoff defect sustaining 78% of traffic; shedding load and capping retries breaks the feedback loop",
+          "Protects internal DNS while lowering bridge connection table utilization"
+        ]
+      },
+      "action-drain-and-restore-bridges": {
+        "id": "action-drain-and-restore-bridges",
+        "label": "Stagger-drain and restore network bridges, then lift load shedding",
+        "preconditions": [{ "field": "metrics.bridge_connection_table_pct", "operator": "lt", "value": 70 }],
+        "time_cost": 10,
+        "effects": [{ "field": "service_health.network-bridges", "value": "healthy" }],
+        "side_effects": [],
+        "delayed_effects": [],
+        "reversible": false,
+        "rationale_options": [
+          "With retries bounded and utilization below 70%, draining bridges safely clears residual state without a thundering herd",
+          "Gradually restoring non-critical control-plane traffic confirms stable recovery"
+        ]
+      }
+    },
+    "transitions": [
+      {
+        "from_state_id": "state-bridge-saturated",
+        "trigger": "action-cold-reboot-bridges",
+        "guard": null,
+        "to_state_id": "state-outage-escalated",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-bridge-saturated",
+        "trigger": "action-disable-scaling-automation",
+        "guard": null,
+        "to_state_id": "state-automation-halted",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-automation-halted",
+        "trigger": "action-cold-reboot-bridges",
+        "guard": null,
+        "to_state_id": "state-outage-escalated",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-automation-halted",
+        "trigger": "action-shed-load-and-backoff",
+        "guard": null,
+        "to_state_id": "state-load-shed",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-load-shed",
+        "trigger": "action-drain-and-restore-bridges",
+        "guard": null,
+        "to_state_id": "state-mitigated",
+        "effects": [],
+        "delayed_effects": []
+      }
+    ],
+    "evidence": {
+      "ev-bridge-metrics": {
+        "id": "ev-bridge-metrics",
+        "category": "Observable",
+        "type": "metrics",
+        "time_cost": 0,
+        "payload": {
+          "description": "Internal-to-main network bridge devices hit 100% connection-table saturation; retry volume is 4x baseline traffic.",
+          "data_points": [
+            { "time": "15:25 UTC", "conn_table_pct": 38, "retry_share_pct": 1.1 },
+            { "time": "15:45 UTC", "conn_table_pct": 100, "retry_share_pct": 78.0 }
+          ]
+        }
+      },
+      "ev-scaling-automation-log": {
+        "id": "ev-scaling-automation-log",
+        "category": "Artifact",
+        "type": "change_history",
+        "time_cost": 2,
+        "payload": {
+          "description": "Automated internal network capacity-scaling workflow launched at 15:30 UTC and triggered unexpected client reconnection waves.",
+          "change_time": "2021-12-07T15:30:00Z",
+          "change_type": "automated-network-scaling",
+          "status": "STILL_RUNNING"
+        }
+      },
+      "ev-client-retry-logs": {
+        "id": "ev-client-retry-logs",
+        "category": "Indicator",
+        "type": "logs",
+        "time_cost": 4,
+        "payload": {
+          "description": "Client SDK logs show a backoff bug causing tight 200ms zero-jitter retry loops against congested bridge links.",
+          "entries": [
+            "15:46:01.100Z WARN internal-client: DNS timeout, retrying in 200ms (attempt 41, jitter=0ms)",
+            "15:46:01.300Z WARN internal-client: DNS timeout, retrying in 200ms (attempt 42, jitter=0ms)",
+            "15:46:02.012Z ERROR bridge-04: SYN drop — connection state table full"
+          ]
+        }
+      },
+      "ev-dns-topology": {
+        "id": "ev-dns-topology",
+        "category": "Artifact",
+        "type": "topology",
+        "time_cost": 3,
+        "payload": {
+          "description": "Internal DNS resolvers and regional API control planes both depend on the saturated internal-to-main network bridges.",
+          "paths": [
+            "Internal AWS Network <-> Saturated Bridge Devices <-> Main AWS Network",
+            "Cold-rebooting bridges drops all active sessions simultaneously and triggers instant client reconnect floods"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -280,7 +280,7 @@ export function EntityView({ entity, layer, secondaryLayers, related, lookup, jo
               <ul className="grid list-none gap-2 p-0">
                 {incidents.map((i) => (
                   <li key={i.slug}>
-                    <Link href={`/atlas/incidents/${i.slug}/`} className="text-accent underline-offset-4 hover:underline">
+                    <Link href={`/incidents/${i.slug}/`} className="text-accent underline-offset-4 hover:underline">
                       {i.title}
                     </Link>
                   </li>

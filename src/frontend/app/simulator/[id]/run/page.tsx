@@ -1,15 +1,10 @@
-import path from "node:path";
 import { Suspense, type ReactNode } from "react";
-import { readScenarioIds } from "../brief/scenarioIds";
+import { getStaticScenarioMeta, scenarioStaticParams } from "../../../../lib/scenario-files";
+import { LoadingState } from "../../components/states";
 import { RunClient } from "./RunClient";
 
 export const dynamicParams = false;
-
-/** Scenario ids are the embedded `id` fields of content/scenarios/*.json. */
-export function generateStaticParams(): { id: string }[] {
-  const dir = path.resolve(process.cwd(), "../../content/scenarios");
-  return readScenarioIds(dir).map((id) => ({ id }));
-}
+export const generateStaticParams = scenarioStaticParams;
 
 export default async function RunPage({
   params,
@@ -17,9 +12,14 @@ export default async function RunPage({
   params: Promise<{ id: string }>;
 }): Promise<ReactNode> {
   const { id } = await params;
+  const meta = getStaticScenarioMeta(id);
   return (
-    <Suspense fallback={<p role="status">Loading session…</p>}>
-      <RunClient scenarioId={id} />
+    <Suspense fallback={<LoadingState>Loading session…</LoadingState>}>
+      <RunClient
+        scenarioId={id}
+        {...(meta?.title ? { scenarioTitle: meta.title } : {})}
+        {...(meta?.timeLimitMin !== undefined ? { timeLimitMin: meta.timeLimitMin } : {})}
+      />
     </Suspense>
   );
 }

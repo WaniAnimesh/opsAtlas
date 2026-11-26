@@ -17,7 +17,7 @@
     "sections": {
       "overview": "Reliability engineering treats availability, latency and correctness as measurable product properties. It sets targets (SLOs), designs systems to meet them, measures them continuously, and learns from incidents.",
       "context": "As systems become distributed, failures become partial and constant. Reliability engineering provides the tools to manage that: timeouts and retries with backoff, circuit breakers, redundancy, load shedding, graceful degradation, disaster recovery and blameless postmortems.",
-      "application": ["Define SLOs for user-facing journeys and use error budgets to balance features and stability.", "Design for failure: every remote call has a timeout and a failure behaviour.", "Practise recovery with game days and chaos experiments.", "Write postmortems that lead to systemic fixes."],
+      "application": ["Define SLOs for user-facing journeys and use error budgets to balance features and stability.", "Design for failure: every remote call has a timeout and a failure behavior.", "Practice recovery with game days and chaos experiments.", "Write postmortems that lead to systemic fixes."],
       "examples": ["The OpsAtlas incident library documents real outages where these practices would have changed the outcome."],
       "summary": "Reliability is a target you choose, pay for, and verify, not a property you hope for."
     },
@@ -209,7 +209,7 @@
     "lastReviewed": "2026-11-17",
     "sources": [{ "title": "Principles of Chaos Engineering", "url": "https://principlesofchaos.org/", "publisher": "principlesofchaos.org" }],
     "sections": {
-      "overview": "Chaos engineering forms a hypothesis about steady-state behaviour, injects a realistic fault (instance loss, latency, dependency failure), and checks whether the hypothesis holds, with a controlled blast radius.",
+      "overview": "Chaos engineering forms a hypothesis about steady-state behavior, injects a realistic fault (instance loss, latency, dependency failure), and checks whether the hypothesis holds, with a controlled blast radius.",
       "whenToUse": ["After basic observability and resilience patterns are in place.", "Before relying on failover in production."],
       "whenNotToUse": ["Without monitoring that can detect impact, or without a way to stop the experiment."],
       "summary": "Find weaknesses deliberately before they find you."
@@ -234,7 +234,7 @@
     "status": "published",
     "lastReviewed": "2026-11-17",
     "sections": {
-      "overview": "Monitoring tells you whether known things are wrong. Observability lets you ask new questions about behaviour you did not predict. It is built from correlated telemetry: metrics for trends, logs for events, traces for request paths.",
+      "overview": "Monitoring tells you whether known things are wrong. Observability lets you ask new questions about behavior you did not predict. It is built from correlated telemetry: metrics for trends, logs for events, traces for request paths.",
       "context": "In distributed systems a single request touches many processes. Without correlated telemetry, debugging becomes guesswork. Observability is a prerequisite for microservices, Kubernetes and chaos engineering.",
       "whenToUse": ["Any production system; the depth scales with system complexity."],
       "whenNotToUse": ["Avoid collecting everything at full fidelity; observability cost can rival compute cost."],

@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "atlas-journeys.schema.json",
-  "title": "Decision Atlas problem-oriented journeys",
+  "title": "Decision Atlas problem-oriented branching journeys",
   "type": "array",
   "items": {
     "type": "object",
@@ -11,6 +11,11 @@
       "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
       "title": { "type": "string" },
       "summary": { "type": "string" },
+      "estimatedMinutes": { "type": "integer", "minimum": 1 },
+      "exitCriteria": {
+        "type": "array",
+        "items": { "type": "string", "minLength": 1 }
+      },
       "steps": {
         "type": "array",
         "minItems": 2,
@@ -18,7 +23,51 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["entity", "why"],
-          "properties": { "entity": { "type": "string" }, "why": { "type": "string", "minLength": 1 } }
+          "properties": {
+            "entity": { "type": "string" },
+            "why": { "type": "string", "minLength": 1 },
+            "phase": { "type": "string" },
+            "exitCondition": { "type": "string" }
+          }
+        }
+      },
+      "branchPoint": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["afterStep", "prompt", "branches"],
+        "properties": {
+          "afterStep": { "type": "string" },
+          "prompt": { "type": "string", "minLength": 1 },
+          "branches": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "label", "condition", "recommendedFor", "steps"],
+              "properties": {
+                "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+                "label": { "type": "string", "minLength": 1 },
+                "condition": { "type": "string", "minLength": 1 },
+                "recommendedFor": { "type": "string", "minLength": 1 },
+                "exitCondition": { "type": "string" },
+                "steps": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["entity", "why"],
+                    "properties": {
+                      "entity": { "type": "string" },
+                      "why": { "type": "string", "minLength": 1 },
+                      "phase": { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }

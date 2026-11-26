@@ -128,12 +128,18 @@ export interface IncidentContentFile {
   title: string;
   org: string;
   incident_date: string;
+  duration_minutes?: number;
+  impact_summary?: string;
   summary: string;
   impact: string;
   failure_domain: string;
+  failure_domains?: string[];
   severity: string;
   is_reconstruction: boolean;
   skill_tags: string[];
+  primary_source_url?: string;
+  related_decisions?: string[];
+  simulator_scenario_id?: string;
   sources: IncidentSource[];
   timeline: TimelineEvent[];
   causal_factors: CausalFactor[];

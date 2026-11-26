@@ -163,7 +163,7 @@
       "context": "Consistency is decided every time you add a replica, cache or asynchronous step. A read replica, a CDN cache and an event-driven projection are all eventually consistent views of a source of truth.",
       "reasoning": ["During a network partition, a replicated system must choose between rejecting requests (consistency) and serving possibly stale data (availability). This is the CAP result.", "Even without partitions, stronger consistency costs latency because replicas must coordinate (the PACELC framing)."],
       "application": ["Identify which reads must be strongly consistent (balances, inventory reservations, permissions) and which tolerate staleness (feeds, analytics, search).", "Route only the strict reads to the primary; serve the rest from replicas or caches."],
-      "limitations": ["Consistency labels from vendors are not always precise; test behaviour under failover.", "Application-level invariants can still break under strong storage consistency if transactions are scoped wrongly."],
+      "limitations": ["Consistency labels from vendors are not always precise; test behavior under failover.", "Application-level invariants can still break under strong storage consistency if transactions are scoped wrongly."],
       "summary": "Decide consistency per read path, not per system."
     },
     "relations": [

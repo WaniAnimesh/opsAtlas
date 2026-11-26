@@ -1,7 +1,11 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import RootLayout from "../app/layout";
-import { PRACTICE_NAV, PRIMARY_NAV } from "../lib/nav";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
 
 describe("RootLayout", () => {
   function renderBody(): void {
@@ -13,43 +17,50 @@ describe("RootLayout", () => {
     render(<div>{body.props.children}</div>);
   }
 
-  it("renders skip link, main landmark and footer", () => {
+  it("renders skip link, main landmark and structured footer without internal manifesto copy", () => {
     renderBody();
     expect(screen.getByRole("link", { name: /skip to main content/i })).toHaveAttribute("href", "#main");
     expect(screen.getByRole("main")).toHaveAttribute("id", "main");
-    expect(screen.getByRole("contentinfo")).toBeInTheDocument();
+    const footer = screen.getByRole("contentinfo");
+    expect(footer).toHaveTextContent("OpsAtlas — Decision-centric cloud architecture & postmortem intelligence.");
+    expect(footer).not.toHaveTextContent(/users do not visit to learn technologies/i);
   });
 
-  it("renders the PRD primary navigation in order", () => {
+  it("consolidates primary navigation into 5 top-level destinations with dropdown menus", () => {
     renderBody();
     const nav = screen.getByRole("navigation", { name: "Primary" });
-    const links = within(nav).getAllByRole("link");
-    expect(links.map((l) => l.textContent)).toEqual([
-      "Explore",
-      "Decisions",
-      "Technologies",
-      "Domains",
-      "Failure Patterns",
-      "Reviews",
-      "Frameworks",
-      "Case Studies",
-      "Graph",
-    ]);
-    links.forEach((l, i) => expect(l).toHaveAttribute("href", expect.stringMatching(new RegExp(`^${PRIMARY_NAV[i]?.href.replace(/\/$/, "")}/?$`))));
+    expect(within(nav).getByRole("button", { name: /Decisions/ })).toBeInTheDocument();
+    expect(within(nav).getByRole("button", { name: /Knowledge Base/ })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Incidents" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/incidents\/?$/),
+    );
+    expect(within(nav).getByRole("link", { name: /Simulator/ })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/simulator\/?$/),
+    );
+    expect(within(nav).getByRole("link", { name: "Graph" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/graph\/?$/),
+    );
+
+    // Expanding Decisions dropdown reveals Architecture Decisions, Comparisons, Journeys, Frameworks.
+    fireEvent.click(within(nav).getByRole("button", { name: /Decisions/ }));
+    expect(within(nav).getByRole("link", { name: /Architecture Decisions/ })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/decisions\/?$/),
+    );
+    expect(within(nav).getByRole("link", { name: /Comparisons/ })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/comparisons\/?$/),
+    );
   });
 
-  it("keeps the incident atlas and simulator reachable", () => {
+  it("opens the Cmd+K quick-search modal from the header search button", () => {
     renderBody();
-    const nav = screen.getByRole("navigation", { name: "Practice" });
-    expect(within(nav).getAllByRole("link")).toHaveLength(PRACTICE_NAV.length);
-    expect(within(nav).getByRole("link", { name: "Incidents" })).toHaveAttribute("href", expect.stringMatching(/^\/atlas\/?$/));
-    expect(within(nav).getByRole("link", { name: "Simulator" })).toHaveAttribute("href", expect.stringMatching(/^\/simulator\/?$/));
-  });
-
-  it("offers a global search form that submits to /search", () => {
-    renderBody();
-    const form = screen.getByRole("search", { name: "Site search" });
-    expect(form).toHaveAttribute("action", "/search/");
-    expect(within(form).getByRole("searchbox", { name: /search the atlas/i })).toHaveAttribute("name", "q");
+    fireEvent.click(screen.getByRole("button", { name: /Search the Atlas/i }));
+    const dialog = screen.getByRole("dialog", { name: "Quick search" });
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByRole("combobox")).toBeInTheDocument();
   });
 });

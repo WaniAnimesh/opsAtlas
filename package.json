@@ -22,6 +22,7 @@
     "prepare": "husky",
     "validate-content": "ts-node --project tsconfig.scripts.json scripts/validate-content.ts",
     "build:search-index": "ts-node --project tsconfig.scripts.json scripts/build-search-index.ts",
+    "build:simulator-bundle": "ts-node --project tsconfig.scripts.json scripts/build-simulator-bundle.ts",
     "build:content-bundle": "ts-node --project tsconfig.scripts.json scripts/build-content-bundle.ts",
     "worker:dev": "wrangler dev --env dev",
     "preworker:dry-run": "npm run build:content-bundle",

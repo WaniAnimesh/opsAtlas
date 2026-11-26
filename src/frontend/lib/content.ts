@@ -21,13 +21,19 @@ export interface IncidentRecord {
   title: string;
   org: string;
   incident_date: string;
+  duration_minutes?: number;
+  impact_summary?: string;
   summary: string;
   impact: string;
   failure_domain: string;
+  failure_domains?: string[];
   severity: string;
   is_reconstruction: boolean;
   skill_tags: string[];
   technology?: string | string[];
+  primary_source_url?: string;
+  related_decisions?: string[];
+  simulator_scenario_id?: string;
   sources: IncidentSource[];
   timeline: Record<string, unknown>[];
   causal_factors: Record<string, unknown>[];
@@ -40,10 +46,14 @@ export interface IncidentSummary {
   title: string;
   org: string;
   incident_date: string;
+  duration_minutes?: number;
+  impact_summary?: string;
   summary: string;
   failure_domain: string;
+  failure_domains?: string[];
   severity: string;
   skill_tags: string[];
+  simulator_scenario_id?: string;
 }
 
 export function getIncidentsDir(): string {
@@ -123,9 +133,13 @@ export function toIncidentSummary(r: IncidentRecord): IncidentSummary {
     title: r.title,
     org: r.org,
     incident_date: r.incident_date,
+    ...(r.duration_minutes !== undefined ? { duration_minutes: r.duration_minutes } : {}),
+    ...(r.impact_summary ? { impact_summary: r.impact_summary } : {}),
     summary: r.summary,
     failure_domain: r.failure_domain,
+    ...(r.failure_domains ? { failure_domains: [...r.failure_domains] } : {}),
     severity: r.severity,
     skill_tags: [...r.skill_tags],
+    ...(r.simulator_scenario_id ? { simulator_scenario_id: r.simulator_scenario_id } : {}),
   };
 }

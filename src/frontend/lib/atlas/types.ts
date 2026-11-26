@@ -188,13 +188,19 @@ export interface Subcategory {
   topics: LayerTopic[];
 }
 
+export type LayerCluster = "core-infrastructure" | "cross-cutting" | "decision-tools" | "interactive-tool";
+export type LayerAxis = "domain" | "artifact-type" | "tool";
+export type LayerBadge = "Start Here" | "Core" | "Advanced";
+
 export interface Layer {
   id: string;
   number: number;
   title: string;
+  cluster: LayerCluster;
+  axis: LayerAxis;
+  badge?: LayerBadge;
   purpose: string;
   whyItMatters: string;
-  priority?: string;
   subcategories: Subcategory[];
 }
 
@@ -202,13 +208,35 @@ export interface JourneyStep {
   entity: string;
   /** Why this step follows the previous one. */
   why: string;
+  /** Optional collapsed phase label for interactive journey steppers. */
+  phase?: string;
+  /** Explicit stop/exit criterion if a simpler architecture is enough. */
+  exitCondition?: string;
+}
+
+export interface JourneyBranch {
+  id: string;
+  label: string;
+  condition: string;
+  recommendedFor: string;
+  exitCondition?: string;
+  steps: JourneyStep[];
+}
+
+export interface JourneyBranchPoint {
+  afterStep: string;
+  prompt: string;
+  branches: JourneyBranch[];
 }
 
 export interface Journey {
   id: string;
   title: string;
   summary: string;
+  estimatedMinutes?: number;
+  exitCriteria?: string[];
   steps: JourneyStep[];
+  branchPoint?: JourneyBranchPoint;
 }
 
 export interface AtlasContent {

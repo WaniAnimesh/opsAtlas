@@ -1,0 +1,305 @@
+{
+  "id": "scenario-cloudflare-waf-2019",
+  "incident_slug": "cloudflare-2019-07-waf-regex",
+  "title": "Global 502 Storm: Edge WAF Regex CPU Exhaustion",
+  "objective": "Diagnose a sudden global HTTP 502 outage across edge POPs and restore both traffic and WAF protection safely.",
+  "difficulty": "beginner",
+  "est_duration_min": 15,
+  "time_limit_min": 30,
+  "rubric_version": "1.0.0",
+  "skill_tags": ["change-management", "global-rollout", "regex", "kill-switch"],
+  "version": "1.0.0",
+  "definition": {
+    "initial_state_id": "state-edge-cpu-saturated",
+    "states": {
+      "state-edge-cpu-saturated": {
+        "id": "state-edge-cpu-saturated",
+        "is_terminal": false,
+        "service_health": {
+          "edge-proxy": "down",
+          "waf-engine": "down",
+          "customer-origins": "healthy",
+          "control-plane": "healthy"
+        },
+        "metrics": {
+          "edge_cpu_pct": 99.8,
+          "http_502_rate_pct": 82.0,
+          "p99_edge_latency_ms": 8400
+        },
+        "dependencies": {
+          "edge-proxy": "blocked-by-waf-inline-eval"
+        },
+        "customer_impact": "Global HTTP 502 errors impacting 82% of proxied sites worldwide; edge CPUs pinned at 99.8%.",
+        "evidence_available": [
+          "ev-edge-cpu-metrics",
+          "ev-recent-deployments",
+          "ev-cpu-flamegraph",
+          "ev-origin-health"
+        ],
+        "active_alerts": [
+          "GLOBAL_HTTP_502_SPIKE",
+          "EDGE_CPU_EXHAUSTION_100PCT"
+        ]
+      },
+      "state-worsened-outage": {
+        "id": "state-worsened-outage",
+        "is_terminal": false,
+        "service_health": {
+          "edge-proxy": "down",
+          "waf-engine": "down",
+          "customer-origins": "healthy",
+          "control-plane": "degraded"
+        },
+        "metrics": {
+          "edge_cpu_pct": 100.0,
+          "http_502_rate_pct": 94.5,
+          "p99_edge_latency_ms": 11200
+        },
+        "dependencies": {
+          "edge-proxy": "restarted-into-same-bad-waf-rule"
+        },
+        "customer_impact": "WORSE: Restarting edge proxies dropped in-memory caches and immediately reloaded the same bad rule, pushing global 502 errors to 94.5%.",
+        "evidence_available": [
+          "ev-edge-cpu-metrics",
+          "ev-recent-deployments",
+          "ev-cpu-flamegraph"
+        ],
+        "active_alerts": [
+          "GLOBAL_HTTP_502_CRITICAL",
+          "CACHE_HIT_RATIO_COLLAPSE"
+        ]
+      },
+      "state-waf-bypassed": {
+        "id": "state-waf-bypassed",
+        "is_terminal": false,
+        "service_health": {
+          "edge-proxy": "healthy",
+          "waf-engine": "degraded",
+          "customer-origins": "healthy",
+          "control-plane": "healthy"
+        },
+        "metrics": {
+          "edge_cpu_pct": 21.4,
+          "http_502_rate_pct": 0.1,
+          "p99_edge_latency_ms": 28
+        },
+        "dependencies": {
+          "waf-engine": "globally-disabled-kill-switch"
+        },
+        "customer_impact": "Global HTTP 502s resolved and CPU normalized, but WAF managed protection is globally bypassed until the offending rule is rolled back.",
+        "evidence_available": [
+          "ev-recent-deployments",
+          "ev-cpu-flamegraph"
+        ],
+        "active_alerts": ["WAF_GLOBAL_BYPASS_ACTIVE"]
+      },
+      "state-mitigated-degraded": {
+        "id": "state-mitigated-degraded",
+        "is_terminal": true,
+        "service_health": {
+          "edge-proxy": "healthy",
+          "waf-engine": "degraded",
+          "customer-origins": "healthy",
+          "control-plane": "healthy"
+        },
+        "metrics": {
+          "edge_cpu_pct": 20.5,
+          "http_502_rate_pct": 0.1,
+          "p99_edge_latency_ms": 26
+        },
+        "dependencies": {},
+        "customer_impact": "HTTP traffic restored worldwide, but incident closed while WAF managed rules remain disabled globally.",
+        "evidence_available": [],
+        "active_alerts": []
+      },
+      "state-mitigated": {
+        "id": "state-mitigated",
+        "is_terminal": true,
+        "service_health": {
+          "edge-proxy": "healthy",
+          "waf-engine": "healthy",
+          "customer-origins": "healthy",
+          "control-plane": "healthy"
+        },
+        "metrics": {
+          "edge_cpu_pct": 24.0,
+          "http_502_rate_pct": 0.05,
+          "p99_edge_latency_ms": 31
+        },
+        "dependencies": {},
+        "customer_impact": "Full recovery: bad regex rule rolled back, WAF re-enabled via staged canary rollout, and global traffic healthy.",
+        "evidence_available": [],
+        "active_alerts": []
+      }
+    },
+    "actions": {
+      "action-declare-sev1": {
+        "id": "action-declare-sev1",
+        "label": "Declare SEV1 and publish status page update",
+        "preconditions": [],
+        "time_cost": 2,
+        "effects": [],
+        "side_effects": [],
+        "delayed_effects": [],
+        "reversible": true,
+        "rationale_options": [
+          "Global 502 outage requires immediate customer transparency and cross-team coordination",
+          "Alerting WAF and Edge Engineering accelerates root-cause confirmation"
+        ]
+      },
+      "action-restart-edge-fleet": {
+        "id": "action-restart-edge-fleet",
+        "label": "Trigger rolling restart of edge proxy fleet",
+        "preconditions": [{ "field": "service_health.edge-proxy", "operator": "eq", "value": "down" }],
+        "time_cost": 8,
+        "effects": [{ "field": "metrics.http_502_rate_pct", "value": 94.5 }],
+        "side_effects": [{ "field": "service_health.control-plane", "value": "degraded" }],
+        "delayed_effects": [],
+        "reversible": false,
+        "rationale_options": [
+          "Restarting edge workers may clear stuck processes or memory leaks",
+          "Attempt quick process recovery before investigating recent changes"
+        ]
+      },
+      "action-activate-waf-kill-switch": {
+        "id": "action-activate-waf-kill-switch",
+        "label": "Activate global WAF managed ruleset kill switch",
+        "preconditions": [{ "field": "service_health.waf-engine", "operator": "eq", "value": "down" }],
+        "time_cost": 4,
+        "effects": [{ "field": "service_health.edge-proxy", "value": "healthy" }],
+        "side_effects": [{ "field": "service_health.waf-engine", "value": "degraded" }],
+        "delayed_effects": [],
+        "reversible": true,
+        "rationale_options": [
+          "Flamegraph and deploy log confirm WAF regex backtracking is exhausting CPU; bypassing WAF restores global HTTP traffic immediately",
+          "Fastest safe containment while preparing a clean rule rollback"
+        ]
+      },
+      "action-rollback-regex-and-canary": {
+        "id": "action-rollback-regex-and-canary",
+        "label": "Roll back WAF rule #100043 and re-enable WAF with staged canary",
+        "preconditions": [{ "field": "service_health.waf-engine", "operator": "eq", "value": "degraded" }],
+        "time_cost": 7,
+        "effects": [{ "field": "service_health.waf-engine", "value": "healthy" }],
+        "side_effects": [],
+        "delayed_effects": [],
+        "reversible": false,
+        "rationale_options": [
+          "Removing the catastrophic-backtracking regex restores full WAF security without risking another global CPU spike",
+          "Canarying the previous known-good ruleset verifies CPU headroom before global re-enablement"
+        ]
+      },
+      "action-close-with-waf-disabled": {
+        "id": "action-close-with-waf-disabled",
+        "label": "Close incident with WAF globally bypassed for later review",
+        "preconditions": [{ "field": "service_health.waf-engine", "operator": "eq", "value": "degraded" }],
+        "time_cost": 2,
+        "effects": [],
+        "side_effects": [],
+        "delayed_effects": [],
+        "reversible": false,
+        "rationale_options": [
+          "HTTP traffic is back to normal; security team can investigate the rule offline",
+          "Prioritize closing the availability incident quickly"
+        ]
+      }
+    },
+    "transitions": [
+      {
+        "from_state_id": "state-edge-cpu-saturated",
+        "trigger": "action-restart-edge-fleet",
+        "guard": null,
+        "to_state_id": "state-worsened-outage",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-edge-cpu-saturated",
+        "trigger": "action-activate-waf-kill-switch",
+        "guard": null,
+        "to_state_id": "state-waf-bypassed",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-worsened-outage",
+        "trigger": "action-activate-waf-kill-switch",
+        "guard": null,
+        "to_state_id": "state-waf-bypassed",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-waf-bypassed",
+        "trigger": "action-rollback-regex-and-canary",
+        "guard": null,
+        "to_state_id": "state-mitigated",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-waf-bypassed",
+        "trigger": "action-close-with-waf-disabled",
+        "guard": null,
+        "to_state_id": "state-mitigated-degraded",
+        "effects": [],
+        "delayed_effects": []
+      }
+    ],
+    "evidence": {
+      "ev-edge-cpu-metrics": {
+        "id": "ev-edge-cpu-metrics",
+        "category": "Observable",
+        "type": "metrics",
+        "time_cost": 0,
+        "payload": {
+          "description": "Edge proxy CPU jumped instantaneously from 22% to 99.8% across every global POP at 13:42 UTC.",
+          "data_points": [
+            { "time": "13:40 UTC", "edge_cpu_pct": 22.1, "http_502_pct": 0.05 },
+            { "time": "13:42 UTC", "edge_cpu_pct": 99.8, "http_502_pct": 82.0 }
+          ]
+        }
+      },
+      "ev-recent-deployments": {
+        "id": "ev-recent-deployments",
+        "category": "Artifact",
+        "type": "change_history",
+        "time_cost": 2,
+        "payload": {
+          "description": "WAF Managed Rule #100043 was pushed globally in a single step 10 seconds before the CPU cliff.",
+          "changes": [
+            { "time": "13:41:50 UTC", "service": "waf-rules", "change": "Global push of XSS regex rule #100043 (no canary)" },
+            { "time": "12:10:00 UTC", "service": "dns-edge", "change": "Routine GeoIP database refresh" }
+          ]
+        }
+      },
+      "ev-cpu-flamegraph": {
+        "id": "ev-cpu-flamegraph",
+        "category": "Indicator",
+        "type": "logs",
+        "time_cost": 4,
+        "payload": {
+          "description": "Edge worker CPU profiler shows 94% of cycles trapped in regex backtracking.",
+          "entries": [
+            "94.2% lua_waf -> pcre_exec (rule #100043: .*.*=.* catastrophic backtracking)",
+            "3.8% nginx_http_process_request",
+            "2.0% kernel_scheduler"
+          ]
+        }
+      },
+      "ev-origin-health": {
+        "id": "ev-origin-health",
+        "category": "Observable",
+        "type": "topology",
+        "time_cost": 2,
+        "payload": {
+          "description": "Synthetic probes directly to customer origins pass with normal latency; failure is isolated inside the edge tier.",
+          "signals": [
+            "Customer origin direct probes: 99.98% HTTP 200",
+            "Edge-to-origin request volume: dropped by 85% (requests stalling at edge proxy)"
+          ]
+        }
+      }
+    }
+  }
+}

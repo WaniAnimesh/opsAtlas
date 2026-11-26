@@ -77,7 +77,7 @@
     "lastReviewed": "2026-11-17",
     "sections": {
       "overview": "Data is split across many shards before a single database was the bottleneck, or with a shard key that does not match access patterns.",
-      "causes": ["Planning for hypothetical scale.", "Choosing a shard key without analysing queries."],
+      "causes": ["Planning for hypothetical scale.", "Choosing a shard key without analyzing queries."],
       "progression": ["Cross-shard queries appear for common features.", "Transactions span shards.", "Rebalancing and schema changes become multi-day operations."],
       "warningSigns": ["Many shards with low utilization.", "Application-level joins across shards.", "Frequent scatter-gather queries."],
       "technicalImpact": ["Complex queries and consistency problems."],

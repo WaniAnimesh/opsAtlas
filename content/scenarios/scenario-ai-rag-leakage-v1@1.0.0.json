@@ -1,0 +1,255 @@
+{
+  "id": "scenario-ai-rag-leakage-v1",
+  "incident_slug": "ai-rag-2026-permission-leak",
+  "title": "RAG Permission Leak & Inference Token Runaway",
+  "objective": "Stop a live cross-tenant RAG data leak and 14x LLM token runaway without amplifying unauthorized data disclosure.",
+  "difficulty": "advanced",
+  "est_duration_min": 25,
+  "time_limit_min": 45,
+  "rubric_version": "1.0.0",
+  "skill_tags": ["ai-security", "rag-acls", "inference-gateway", "finops"],
+  "version": "1.0.0",
+  "definition": {
+    "initial_state_id": "state-rag-leaking",
+    "states": {
+      "state-rag-leaking": {
+        "id": "state-rag-leaking",
+        "is_terminal": false,
+        "service_health": {
+          "rag-assistant": "down",
+          "inference-gateway": "degraded",
+          "vector-index": "degraded",
+          "core-web-app": "healthy"
+        },
+        "metrics": {
+          "llm_tokens_per_min_x_baseline": 14.2,
+          "provider_429_rate_pct": 64.0,
+          "ttft_p95_ms": 9200,
+          "cross_tenant_leak_events_per_min": 18
+        },
+        "dependencies": {
+          "vector-index": "missing-tenant-acl-filter",
+          "rag-assistant": "uncapped-25-step-agent-retry-loop"
+        },
+        "customer_impact": "SECURITY + COST SEV1: Customers report seeing private snippets from other tenants in AI answers while LLM token spend spiked 14.2x with 64% HTTP 429 errors.",
+        "evidence_available": [
+          "ev-gateway-metrics",
+          "ev-vector-query-logs",
+          "ev-agent-trace",
+          "ev-deploy-diff"
+        ],
+        "active_alerts": [
+          "CROSS_TENANT_PII_REPORT",
+          "LLM_TOKEN_BURN_14X",
+          "PROVIDER_429_RATE_LIMIT"
+        ]
+      },
+      "state-outage-escalated": {
+        "id": "state-outage-escalated",
+        "is_terminal": true,
+        "service_health": {
+          "rag-assistant": "down",
+          "inference-gateway": "down",
+          "vector-index": "down",
+          "core-web-app": "healthy"
+        },
+        "metrics": {
+          "llm_tokens_per_min_x_baseline": 28.0,
+          "provider_429_rate_pct": 5.0,
+          "ttft_p95_ms": 1800,
+          "cross_tenant_leak_events_per_min": 65
+        },
+        "dependencies": {},
+        "customer_impact": "ESCALATED SECURITY BREACH: Raising LLM rate-limit quotas and adding a fallback provider removed the accidental 429 throttle, increasing cross-tenant data leaks to 65/min and doubling token burn.",
+        "evidence_available": [],
+        "active_alerts": ["SECURITY_BREACH_ESCALATED"]
+      },
+      "state-bleeding-stopped": {
+        "id": "state-bleeding-stopped",
+        "is_terminal": false,
+        "service_health": {
+          "rag-assistant": "degraded",
+          "inference-gateway": "healthy",
+          "vector-index": "degraded",
+          "core-web-app": "healthy"
+        },
+        "metrics": {
+          "llm_tokens_per_min_x_baseline": 0.0,
+          "provider_429_rate_pct": 0.0,
+          "ttft_p95_ms": 0,
+          "cross_tenant_leak_events_per_min": 0
+        },
+        "dependencies": {
+          "inference-gateway": "rag-endpoint-circuit-broken"
+        },
+        "customer_impact": "Data leak and token runaway stopped immediately via inference gateway circuit breaker. Core web app unaffected; RAG assistant shows graceful maintenance banner while fix is prepared.",
+        "evidence_available": [
+          "ev-vector-query-logs",
+          "ev-agent-trace",
+          "ev-deploy-diff"
+        ],
+        "active_alerts": ["RAG_FEATURE_CIRCUIT_BROKEN"]
+      },
+      "state-mitigated": {
+        "id": "state-mitigated",
+        "is_terminal": true,
+        "service_health": {
+          "rag-assistant": "healthy",
+          "inference-gateway": "healthy",
+          "vector-index": "healthy",
+          "core-web-app": "healthy"
+        },
+        "metrics": {
+          "llm_tokens_per_min_x_baseline": 1.0,
+          "provider_429_rate_pct": 0.1,
+          "ttft_p95_ms": 740,
+          "cross_tenant_leak_events_per_min": 0
+        },
+        "dependencies": {},
+        "customer_impact": "Full recovery: mandatory tenant_id ACL filter restored and verified by CI evals, agent loop capped at 3 steps with per-tenant token budgets, and audit log preserved.",
+        "evidence_available": [],
+        "active_alerts": []
+      }
+    },
+    "actions": {
+      "action-declare-security-sev1": {
+        "id": "action-declare-security-sev1",
+        "label": "Declare SEV1 security & cost incident and page Security + AI Platform",
+        "preconditions": [],
+        "time_cost": 2,
+        "effects": [],
+        "side_effects": [],
+        "delayed_effects": [],
+        "reversible": true,
+        "rationale_options": [
+          "Cross-tenant data leakage is a P0 security incident requiring Security, Legal, and AI Platform coordination",
+          "Preserving retrieval audit logs is essential for breach scope assessment"
+        ]
+      },
+      "action-raise-llm-quota-and-fallback": {
+        "id": "action-raise-llm-quota-and-fallback",
+        "label": "Increase LLM provider rate-limit quota and enable fallback model provider",
+        "preconditions": [{ "field": "metrics.provider_429_rate_pct", "operator": "gt", "value": 20 }],
+        "time_cost": 6,
+        "effects": [{ "field": "metrics.cross_tenant_leak_events_per_min", "value": 65 }],
+        "side_effects": [{ "field": "metrics.llm_tokens_per_min_x_baseline", "value": 28.0 }],
+        "delayed_effects": [],
+        "reversible": false,
+        "rationale_options": [
+          "64% provider HTTP 429 errors indicate insufficient LLM token capacity",
+          "Adding a fallback provider will eliminate throttling and lower p95 TTFT"
+        ]
+      },
+      "action-circuit-break-rag-gateway": {
+        "id": "action-circuit-break-rag-gateway",
+        "label": "Trip inference gateway circuit breaker to halt RAG retrieval endpoint",
+        "preconditions": [{ "field": "service_health.rag-assistant", "operator": "eq", "value": "down" }],
+        "time_cost": 3,
+        "effects": [{ "field": "metrics.cross_tenant_leak_events_per_min", "value": 0 }],
+        "side_effects": [{ "field": "service_health.inference-gateway", "value": "healthy" }],
+        "delayed_effects": [],
+        "reversible": true,
+        "rationale_options": [
+          "Vector logs confirm missing tenant_id ACL filter; halting the RAG endpoint immediately stops cross-tenant data disclosure and runaway token spend",
+          "Gracefully degrading the AI assistant keeps the core product healthy while fixing retrieval authorization"
+        ]
+      },
+      "action-restore-acl-and-cap-agent": {
+        "id": "action-restore-acl-and-cap-agent",
+        "label": "Restore mandatory tenant ACL filter, cap agent loop at 3 steps, and verify with evals",
+        "preconditions": [{ "field": "metrics.cross_tenant_leak_events_per_min", "operator": "eq", "value": 0 }],
+        "time_cost": 12,
+        "effects": [{ "field": "service_health.rag-assistant", "value": "healthy" }],
+        "side_effects": [{ "field": "service_health.vector-index", "value": "healthy" }],
+        "delayed_effects": [],
+        "reversible": false,
+        "rationale_options": [
+          "Fixes both root causes found in telemetry: mandatory tenant_id filter on vector queries and a hard max-iteration/token cap on agent retries",
+          "Running the automated ACL & hallucination eval gate verifies isolation before re-enabling traffic"
+        ]
+      }
+    },
+    "transitions": [
+      {
+        "from_state_id": "state-rag-leaking",
+        "trigger": "action-raise-llm-quota-and-fallback",
+        "guard": null,
+        "to_state_id": "state-outage-escalated",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-rag-leaking",
+        "trigger": "action-circuit-break-rag-gateway",
+        "guard": null,
+        "to_state_id": "state-bleeding-stopped",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-bleeding-stopped",
+        "trigger": "action-restore-acl-and-cap-agent",
+        "guard": null,
+        "to_state_id": "state-mitigated",
+        "effects": [],
+        "delayed_effects": []
+      }
+    ],
+    "evidence": {
+      "ev-gateway-metrics": {
+        "id": "ev-gateway-metrics",
+        "category": "Observable",
+        "type": "metrics",
+        "time_cost": 0,
+        "payload": {
+          "description": "AI inference gateway shows 14.2x token burn, 64% HTTP 429 provider throttling, and 9.2s p95 TTFT.",
+          "data_points": [
+            { "time": "10:00 UTC", "tokens_x_baseline": 1.0, "provider_429_pct": 0.1 },
+            { "time": "10:22 UTC", "tokens_x_baseline": 14.2, "provider_429_pct": 64.0 }
+          ]
+        }
+      },
+      "ev-vector-query-logs": {
+        "id": "ev-vector-query-logs",
+        "category": "Indicator",
+        "type": "logs",
+        "time_cost": 3,
+        "payload": {
+          "description": "Vector database query logs show missing tenant_id ACL predicate after index migration.",
+          "entries": [
+            "10:21:14Z WARN vector-client: metadata filter omitted (tenant_id=undefined); returning top-8 global chunks",
+            "10:21:15Z ALERT dlp-scanner: response for tenant_402 contained chunk owned by tenant_918"
+          ]
+        }
+      },
+      "ev-agent-trace": {
+        "id": "ev-agent-trace",
+        "category": "Indicator",
+        "type": "logs",
+        "time_cost": 3,
+        "payload": {
+          "description": "OpenTelemetry trace shows malformed tool responses triggering an uncapped 25-iteration agent retry loop.",
+          "entries": [
+            "trace_id=9f2a: agent_step=1..25 (no max_steps cap) -> 84,000 tokens consumed on 1 user prompt",
+            "trace_id=9f2a: tool_call JSON parse error -> agent re-invoked frontier model 25 times"
+          ]
+        }
+      },
+      "ev-deploy-diff": {
+        "id": "ev-deploy-diff",
+        "category": "Artifact",
+        "type": "change_history",
+        "time_cost": 2,
+        "payload": {
+          "description": "Release rag-v2.8 shipped 22 minutes ago refactoring vector query builder and enabling multi-step agent retries without eval gates.",
+          "change_time": "2026-11-20T10:00:00Z",
+          "release": "rag-assistant@v2.8.0",
+          "changes": [
+            "Migrated vector filter payload key from `tenantId` to `tenant_id` (mismatch dropped filter)",
+            "Removed max_iterations cap on tool-retry loop"
+          ]
+        }
+      }
+    }
+  }
+}

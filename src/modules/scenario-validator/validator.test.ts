@@ -40,7 +40,7 @@ describe("validateScenarioDefinition", () => {
 
   it("reports unreachable-state", () => {
     const d = fresh();
-    d.states["orphan"] = { ...structuredClone(d.states["state-normal"]!), id: "orphan" };
+    d.states["orphan"] = { ...structuredClone(d.states[d.initial_state_id]!), id: "orphan" };
     const r = validateScenarioDefinition(d, rubric);
     expect(r.violations).toEqual([
       expect.objectContaining({ category: "unreachable-state", stateOrActionId: "orphan" }),
@@ -75,11 +75,11 @@ describe("validateScenarioDefinition", () => {
       from_state_id: "state-mitigated",
       trigger: "time_elapsed",
       guard: null,
-      to_state_id: "state-normal",
+      to_state_id: d.initial_state_id,
       effects: [],
       delayed_effects: [],
     });
-    d.states["orphan"] = { ...structuredClone(d.states["state-normal"]!), id: "orphan" };
+    d.states["orphan"] = { ...structuredClone(d.states[d.initial_state_id]!), id: "orphan" };
     d.actions["action-scale-kinesis"]!.effects = undefined as never;
     const r = validateScenarioDefinition(d, { terminalStates: {} });
     expect(r.violations.map((v) => v.category)).toEqual([

@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { readScenarioIds } from "./scenarioIds";
+import { readScenarioIds } from "../../../../lib/scenario-files";
 import { generateStaticParams } from "./page";
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), "scn-"));

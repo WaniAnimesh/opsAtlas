@@ -172,13 +172,13 @@
     "status": "published",
     "lastReviewed": "2026-11-17",
     "sections": {
-      "overview": "Retrieval-augmented generation (RAG) retrieves relevant documents and puts them in the prompt. Fine-tuning trains a model further on examples to change its behaviour, style or task performance.",
-      "context": "RAG addresses knowledge: what the model should know, kept fresh and attributable. Fine-tuning addresses behaviour: format, tone, task specialization. Many systems use both.",
-      "whenToUse": ["RAG: knowledge changes often, answers must cite sources, access control must apply per document.", "Fine-tuning: consistent output format or domain behaviour that prompting cannot achieve, or reducing prompt size and latency at scale."],
+      "overview": "Retrieval-augmented generation (RAG) retrieves relevant documents and puts them in the prompt. Fine-tuning trains a model further on examples to change its behavior, style, or task performance.",
+      "context": "RAG addresses knowledge: what the model should know, kept fresh and attributable. Fine-tuning addresses behavior: format, tone, task specialization. Many systems use both.",
+      "whenToUse": ["RAG: knowledge changes often, answers must cite sources, access control must apply per document.", "Fine-tuning: consistent output format or domain behavior that prompting cannot achieve, or reducing prompt size and latency at scale."],
       "whenNotToUse": ["Fine-tuning to inject frequently changing facts.", "RAG when the retrieval corpus has no owner and goes stale."],
       "operations": "RAG adds an ingestion pipeline, embeddings, an index and retrieval quality evaluation. Fine-tuning adds training data curation, evaluation and model versioning.",
       "failureModes": ["Stale or unowned retrieval corpus giving confident wrong answers.", "Retrieval ignoring document permissions and leaking data."],
-      "summary": "Start with RAG for knowledge; fine-tune for behaviour when evaluation shows prompting is not enough."
+      "summary": "Start with RAG for knowledge; fine-tune for behavior when evaluation shows prompting is not enough."
     },
     "tradeoffs": {
       "options": ["RAG", "Fine-tuning"],
@@ -191,7 +191,7 @@
     },
     "guidance": [
       { "option": "RAG", "chooseWhen": ["Changing knowledge", "Citations", "Access control"] },
-      { "option": "Fine-tuning", "chooseWhen": ["Behaviour and format", "Latency or prompt-size reduction"] }
+      { "option": "Fine-tuning", "chooseWhen": ["Behavior and format", "Latency or prompt-size reduction"] }
     ],
     "relations": [
       { "type": "requires", "target": "vector-databases", "note": "RAG usually needs vector search." },
@@ -251,14 +251,246 @@
     "status": "published",
     "lastReviewed": "2026-11-17",
     "sections": {
-      "overview": "Vector databases index high-dimensional embeddings with approximate nearest neighbour algorithms (such as HNSW) to retrieve similar items quickly.",
+      "overview": "Vector databases index high-dimensional embeddings with approximate nearest neighbor algorithms (such as HNSW) to retrieve similar items quickly.",
       "whenToUse": ["Semantic search and RAG retrieval.", "Recommendations based on embedding similarity."],
       "whenNotToUse": ["A dedicated vector database for small corpora that an extension (pgvector) in your existing database can serve."],
       "application": ["Start with vector support in an existing database; move to a dedicated engine when scale, filtering or latency require it.", "Evaluate recall, filtering with metadata, update rates and cost."],
       "summary": "Prefer the database you already run until it cannot meet retrieval needs."
     },
     "relations": [
-      { "type": "related-to", "target": "postgresql", "note": "pgvector is a common starting point." }
+      { "type": "related-to", "target": "postgresql", "note": "pgvector is a common starting point." },
+      { "type": "precedes", "target": "vector-db-vs-pgvector", "note": "Decide whether an extension or dedicated engine fits your scale." }
+    ]
+  },
+  {
+    "id": "vector-db-vs-pgvector",
+    "title": "Vector Database vs pgvector",
+    "type": "comparison",
+    "layer": "ai-infrastructure",
+    "subcategory": "vector-databases",
+    "secondaryLayers": ["databases"],
+    "description": "Choosing between adding pgvector to PostgreSQL and operating a dedicated vector database such as Pinecone, Qdrant, or Milvus.",
+    "question": "Should we use pgvector in PostgreSQL or adopt a dedicated vector database?",
+    "tags": ["pgvector", "vector database", "postgresql", "rag", "embeddings", "hnsw", "ai"],
+    "aliases": ["pgvector vs pinecone", "dedicated vector database vs pgvector"],
+    "problems": ["do we need a dedicated vector database", "how should we store embeddings for RAG"],
+    "difficulty": "decision",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sections": {
+      "overview": "pgvector adds vector columns and HNSW/IVFFlat indexes directly to PostgreSQL, keeping embeddings in the same transactional database as your relational metadata and permissions. Dedicated vector engines (Qdrant, Milvus, Pinecone, Weaviate) specialize in billions of vectors, filtered ANN search, and horizontal sharding.",
+      "context": "Most early RAG workloads have tens of thousands to a few million vectors and require strict metadata filtering (tenant ID, document ACLs). Keeping vectors next to relational records avoids dual-write drift and permission synchronization bugs.",
+      "whenToUse": ["pgvector: up to ~10M vectors, strong transactional consistency between documents and embeddings, strict per-tenant ACL joins, small teams.", "Dedicated Vector DB: 50M+ vectors, high QPS with tight p99 latency SLOs, hybrid BM25 + dense retrieval at scale, or independent scaling of vector memory."],
+      "whenNotToUse": ["Dedicated vector DBs when your corpus fits in PostgreSQL memory and ACL joins are complex.", "pgvector when vector index rebuilds or RAM consumption contend with your primary OLTP workload."],
+      "operations": "pgvector reuses your existing backups, point-in-time recovery, and connection management, but HNSW indexes require substantial RAM. Dedicated vector stores add a second stateful data store to synchronize, monitor, and back up.",
+      "summary": "Start with pgvector (or a read replica running pgvector) until memory pressure, vector volume, or query latency proves you need a dedicated vector store."
+    },
+    "tradeoffs": {
+      "options": ["pgvector (PostgreSQL)", "Dedicated Vector DB"],
+      "rows": [
+        { "dimension": "Cost", "values": ["Reuses existing DB; RAM scales with HNSW index", "Additional managed service or cluster cost"] },
+        { "dimension": "Performance", "values": ["Fast up to millions of vectors in RAM", "Sub-20ms p99 at tens to hundreds of millions of vectors"] },
+        { "dimension": "Complexity", "values": ["Single transactional store; no sync pipeline", "Dual-write / CDC sync and consistency management"] },
+        { "dimension": "Security", "values": ["Transactional joins with row-level permissions", "Permissions must be mirrored into metadata filters"] },
+        { "dimension": "Scalability", "values": ["Vertical scaling + read replicas", "Native horizontal sharding and quantization"] }
+      ]
+    },
+    "guidance": [
+      { "option": "pgvector (PostgreSQL)", "chooseWhen": ["Fewer than ~10M vectors", "Strict document ACL joins", "Team already operates PostgreSQL"], "avoidWhen": ["Vector memory starves OLTP buffer cache"] },
+      { "option": "Dedicated Vector DB", "chooseWhen": ["Tens of millions+ embeddings", "High-QPS multi-tenant search", "Dedicated hybrid search features needed"], "avoidWhen": ["Corpus is small and permissions change frequently"] }
+    ],
+    "relations": [
+      { "type": "evaluates", "target": "vector-databases", "note": "Compares dedicated vector engines against relational extensions." },
+      { "type": "evaluates", "target": "postgresql", "note": "pgvector runs inside PostgreSQL." },
+      { "type": "related-to", "target": "rag-vs-fine-tuning", "note": "Retrieval storage choice for RAG pipelines." },
+      { "type": "introduces-risk", "target": "prompt-injection-and-data-leakage", "note": "Out-of-sync metadata filters can leak unauthorized documents." }
+    ]
+  },
+  {
+    "id": "gpu-sizing-and-batching",
+    "title": "GPU Sizing, Quantization, and Continuous Batching",
+    "type": "decision",
+    "layer": "ai-infrastructure",
+    "subcategory": "inference",
+    "secondaryLayers": ["compute", "performance"],
+    "description": "Selecting GPU hardware, weight precision, and inference batching strategy when serving open-weight LLMs.",
+    "question": "How should we size GPUs and configure batching for self-hosted LLM inference?",
+    "tags": ["gpu", "vllm", "continuous batching", "quantization", "kv cache", "inference", "ai"],
+    "aliases": ["GPU sizing", "LLM batching", "vLLM sizing"],
+    "problems": ["our GPU inference costs are too high", "LLM time to first token is slow"],
+    "difficulty": "operational",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sections": {
+      "overview": "LLM inference is typically compute-bound during prompt prefill and memory-bandwidth-bound during token decode. Right-sizing GPU VRAM for both model weights and the KV cache, applying FP8/INT8 quantization, and using continuous batching (vLLM, TensorRT-LLM, SGLang) determine throughput per dollar.",
+      "context": "Naive static batching leaves GPUs mostly idle waiting for the longest sequence in a batch to finish. Continuous (iteration-level) batching and PagedAttention allow 5x–10x higher throughput on identical hardware.",
+      "whenToUse": ["Continuous batching + FP8/AWQ quantization: almost all production self-hosted LLM serving.", "Multi-GPU tensor parallelism: models whose weights plus KV cache exceed a single GPU's VRAM or latency budget."],
+      "whenNotToUse": ["Self-hosted GPU clusters for low or spiky traffic where GPUs sit idle overnight.", "Aggressive 4-bit quantization without task-specific accuracy evals."],
+      "cost": "GPU cost is fixed per hour regardless of token volume. Measure cost per million output tokens at realistic p50 utilization, not synthetic peak benchmarks.",
+      "failureModes": ["KV-cache exhaustion causing request queuing and p99 latency spikes.", "Underutilized reserved GPUs inflating unit cost above hosted APIs."],
+      "summary": "Size VRAM for weights plus peak KV cache, enable continuous batching, validate quantization with automated evals, and only self-host when sustained utilization beats API pricing."
+    },
+    "tradeoffs": {
+      "options": ["FP16 / BF16 Full Precision", "FP8 / INT8 Quantized + Continuous Batching"],
+      "rows": [
+        { "dimension": "Cost", "values": ["2x VRAM and GPU count required", "40–60% lower GPU cost per million tokens"] },
+        { "dimension": "Performance", "values": ["Lower concurrency; higher decode latency", "Higher tokens/sec and larger KV-cache headroom"] },
+        { "dimension": "Complexity", "values": ["Simpler validation", "Requires calibration and quality eval gates"] },
+        { "dimension": "Reliability", "values": ["Predictable numerical fidelity", "Must monitor edge-case reasoning degradation"] }
+      ]
+    },
+    "guidance": [
+      { "option": "FP16 / BF16 Full Precision", "chooseWhen": ["Strict numerical fidelity requirements", "Model fits comfortably on a single GPU with spare VRAM"] },
+      { "option": "FP8 / INT8 Quantized + Continuous Batching", "chooseWhen": ["Production throughput and cost efficiency matter", "Automated eval suite verifies output quality"] }
+    ],
+    "relations": [
+      { "type": "depends-on", "target": "hosted-vs-self-hosted-models", "note": "Relevant once you commit to self-hosting open-weight models." },
+      { "type": "related-to", "target": "llm-latency-and-token-economics", "note": "Prefill vs decode directly drives TTFT and token cost." },
+      { "type": "requires", "target": "llm-evaluation-and-guardrails", "note": "Verify quantization does not regress accuracy." },
+      { "type": "introduces-risk", "target": "cascade-failures", "note": "KV-cache saturation queues requests and triggers upstream timeouts." }
+    ]
+  },
+  {
+    "id": "llm-evaluation-and-guardrails",
+    "title": "LLM Evaluation and Guardrails",
+    "type": "pattern",
+    "layer": "ai-infrastructure",
+    "subcategory": "ai-decisions",
+    "secondaryLayers": ["reliability", "security"],
+    "description": "Offline regression datasets, online quality checks, and runtime input/output guardrails for non-deterministic AI systems.",
+    "tags": ["llm evals", "guardrails", "hallucination", "safety", "observability", "ai"],
+    "aliases": ["LLM evals", "AI guardrails", "model evaluation"],
+    "problems": ["how do we test LLM changes safely", "our AI feature hallucinates in production"],
+    "difficulty": "decision",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sections": {
+      "overview": "Because LLM outputs are probabilistic, traditional unit tests alone cannot catch prompt regressions, retrieval drift, or unsafe generations. Production AI systems pair offline evaluation suites (golden datasets scored on faithfulness, relevance, and format) with runtime guardrails (schema validation, PII redaction, and policy checks).",
+      "whenToUse": ["Every customer-facing AI feature before shipping prompt, model, or retrieval changes.", "High-stakes domains requiring strict JSON schemas, grounded citations, or PII filtering."],
+      "whenNotToUse": ["Heavyweight LLM-as-a-judge checks inline on the synchronous hot path when deterministic rules or small classifiers suffice."],
+      "implementation": ["Version prompts, retrieval configs, and model IDs together.", "Run golden-set evals in CI on every prompt or chunking change.", "Enforce structured output schemas and deterministic bounds before returning responses."],
+      "failureModes": ["Shipping prompt tweaks based on ad-hoc 'vibe checks' that silently break edge cases.", "Adding synchronous guardrail models that double p95 latency."],
+      "summary": "Treat evals as your AI test suite and keep synchronous guardrails fast and deterministic."
+    },
+    "relations": [
+      { "type": "prevents", "target": "prompt-injection-and-data-leakage", "note": "Runtime guardrails validate inputs, permissions, and outputs." },
+      { "type": "requires", "target": "observability", "note": "Trace prompts, retrieved chunks, and eval scores end to end." },
+      { "type": "related-to", "target": "rag-vs-fine-tuning", "note": "Evals tell you whether retrieval or model behavior is the real bottleneck." },
+      { "type": "related-to", "target": "architecture-fitness-functions", "note": "Automated eval thresholds act as fitness functions for AI quality." }
+    ]
+  },
+  {
+    "id": "ai-inference-gateway",
+    "title": "AI Inference Gateway",
+    "type": "pattern",
+    "layer": "ai-infrastructure",
+    "subcategory": "inference",
+    "secondaryLayers": ["networking", "cost"],
+    "description": "A central routing layer for LLM traffic handling provider failover, token rate limits, cost attribution, and prompt telemetry.",
+    "tags": ["inference gateway", "llm gateway", "model routing", "rate limiting", "finops", "ai"],
+    "aliases": ["LLM gateway", "model router"],
+    "problems": ["LLM provider outages break our app", "we cannot track AI spend per team"],
+    "difficulty": "operational",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sections": {
+      "overview": "An AI inference gateway sits between application services and model providers (or self-hosted GPU endpoints). It normalizes API contracts, enforces token budgets and rate limits, logs prompt/response telemetry, and falls back across regions or providers during rate-limit or outage events.",
+      "whenToUse": ["Multiple teams or services calling LLMs.", "Need for provider fallback, centralized API key governance, and per-tenant token accounting."],
+      "whenNotToUse": ["A single prototype service calling one model API directly without compliance or multi-provider needs."],
+      "implementation": ["Implement token-aware rate limits (tokens per minute, not just requests per minute).", "Separate fallback models by capability tier so degraded responses remain acceptable.", "Strip or tokenize PII before logging telemetry."],
+      "summary": "Centralize keys, token budgets, and failover in an inference gateway once more than one team ships LLM features."
+    },
+    "relations": [
+      { "type": "mitigates", "target": "single-point-of-failure", "note": "Failover across regions or model providers removes single-vendor outage risk." },
+      { "type": "mitigates", "target": "secret-sprawl", "note": "Centralizes provider API keys away from individual apps." },
+      { "type": "related-to", "target": "api-gateway", "note": "Specialized gateway pattern for token-based workloads." },
+      { "type": "related-to", "target": "hosted-vs-self-hosted-models", "note": "Enables gradual routing between hosted APIs and self-hosted endpoints." }
+    ]
+  },
+  {
+    "id": "semantic-caching",
+    "title": "Semantic Caching for LLM Workloads",
+    "type": "pattern",
+    "layer": "ai-infrastructure",
+    "subcategory": "inference",
+    "secondaryLayers": ["performance", "cost"],
+    "description": "Caching LLM responses by embedding similarity (plus prompt-prefix caching) to cut token cost and tail latency.",
+    "tags": ["semantic cache", "prompt caching", "llm cost", "latency", "embeddings", "caching"],
+    "aliases": ["prompt caching", "LLM caching"],
+    "problems": ["our LLM API bill is growing too fast", "LLM responses are too slow"],
+    "difficulty": "operational",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sections": {
+      "overview": "Exact-match caching rarely hits natural-language prompts because users phrase the same question differently. Semantic caching embeds incoming queries and returns a cached completion when cosine similarity exceeds a high threshold; provider-side prompt-prefix caching complements it by reusing KV-cache state for long static system prompts and documents.",
+      "whenToUse": ["High-volume FAQ, support, or classification workflows with repetitive intent.", "Workloads sharing large static system instructions or reference documents (prompt-prefix caching)."],
+      "whenNotToUse": ["Personalized or permission-scoped queries unless the cache key strictly partitions by tenant and user role.", "Time-sensitive queries where stale answers cause business errors."],
+      "failureModes": ["Serving one user's private answer to another user due to missing tenant scoping.", "Setting the similarity threshold too low and returning subtly wrong cached responses."],
+      "summary": "Use provider prompt-prefix caching first for zero-risk savings, and add tenant-scoped semantic caching only for repetitive, non-sensitive queries."
+    },
+    "relations": [
+      { "type": "deepens", "target": "caching", "note": "Extends caching to embedding-based similarity and KV-cache reuse." },
+      { "type": "depends-on", "target": "vector-databases", "note": "Semantic lookup queries an embedding index." },
+      { "type": "related-to", "target": "llm-latency-and-token-economics", "note": "Directly lowers both token spend and p95 latency." },
+      { "type": "introduces-risk", "target": "prompt-injection-and-data-leakage", "note": "Unscoped semantic caches can leak cross-tenant responses." }
+    ]
+  },
+  {
+    "id": "prompt-injection-and-data-leakage",
+    "title": "Prompt Injection and RAG Data Leakage",
+    "type": "failure-pattern",
+    "layer": "ai-infrastructure",
+    "subcategory": "ai-decisions",
+    "secondaryLayers": ["failure-patterns", "security"],
+    "description": "Untrusted user input or retrieved documents hijacking model instructions or exposing unauthorized corpus records.",
+    "tags": ["prompt injection", "data leakage", "rag security", "acl", "llm security", "ai"],
+    "aliases": ["indirect prompt injection", "RAG data leak"],
+    "problems": ["how do we prevent RAG from leaking private docs", "prompt injection security risks"],
+    "difficulty": "operational",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sections": {
+      "overview": "LLMs cannot reliably distinguish trusted system instructions from untrusted text placed in the same context window. In RAG and agentic systems, malicious instructions embedded in retrieved documents (indirect prompt injection) or missing document-level permission checks can exfiltrate private data or trigger unauthorized tool calls.",
+      "causes": ["Indexing documents into a shared vector store without enforcing source ACLs at query time.", "Granting LLM tool-calling agents broad write or network permissions without human confirmation.", "Treating prompt wording alone as a security boundary."],
+      "progression": ["A RAG prototype indexes an internal wiki or customer corpus with a shared service account.", "Users query across tenant or role boundaries, or a poisoned external document enters the index.", "The model summarizes restricted data or invokes tools with attacker-controlled arguments."],
+      "warningSigns": ["Vector queries lacking mandatory tenant/ACL metadata filters.", "Agents executing state-changing API calls with elevated static credentials.", "No audit log of retrieved document IDs per response."],
+      "technicalImpact": ["Unauthorized cross-tenant data disclosure and unintended tool execution."],
+      "businessImpact": ["Security incidents, compliance violations, and loss of customer trust."],
+      "prevention": ["Enforce document-level authorization in the retrieval query before text ever enters the prompt.", "Apply least privilege and explicit approval gates to tool execution.", "Isolate untrusted content and validate outputs deterministically."],
+      "recovery": ["Revoke compromised agent credentials, purge poisoned documents from the index, and audit retrieval logs for exposed record IDs."],
+      "summary": "Never treat a prompt as a security boundary; enforce authorization before retrieval and least privilege on every tool call."
+    },
+    "relations": [
+      { "type": "related-to", "target": "rag-vs-fine-tuning", "note": "A primary security failure mode of RAG systems." },
+      { "type": "related-to", "target": "zero-trust", "note": "Verify caller permissions on every retrieved document and tool invocation." },
+      { "type": "related-to", "target": "exposed-buckets", "note": "Parallel access-control failure mode for AI data corpora." }
+    ]
+  },
+  {
+    "id": "llm-latency-and-token-economics",
+    "title": "LLM Latency, TTFT, and Token Economics",
+    "type": "concept",
+    "layer": "ai-infrastructure",
+    "subcategory": "inference",
+    "secondaryLayers": ["cost", "performance"],
+    "description": "Understanding time-to-first-token, inter-token latency, context window scaling, and cost per completed user task.",
+    "tags": ["ttft", "tokens", "llm latency", "unit economics", "streaming", "ai"],
+    "aliases": ["TTFT", "token economics", "LLM performance"],
+    "problems": ["why are LLM requests slow", "how do we model AI unit costs"],
+    "difficulty": "orientation",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sections": {
+      "overview": "Unlike traditional RPCs measured by a single response time, LLM user experience is governed by Time to First Token (TTFT, driven by prompt prefill) and Time Per Output Token (TPOT, driven by memory bandwidth during decode). Economically, output tokens typically cost 3x–5x more than input tokens, and multi-step agent loops multiply token spend unpredictably.",
+      "application": ["Stream responses to users so perceived latency tracks TTFT rather than total generation time.", "Route simple classification and extraction tasks to smaller, faster models while reserving frontier models for complex reasoning.", "Track cost per completed user task (unit economics), not raw price per million tokens."],
+      "examples": ["Replacing a frontier model with a distilled model for routing/classification can cut latency by 5x and cost by 10x.", "Capping agent retry/tool loops prevents runaway bills on malformed inputs."],
+      "limitations": "Benchmarks on short prompts rarely reflect p95 latency under long RAG contexts or concurrent traffic.",
+      "summary": "Optimize TTFT with streaming and concise context, and manage AI spend by cost per completed task."
+    },
+    "relations": [
+      { "type": "prerequisite-for", "target": "hosted-vs-self-hosted-models", "note": "Token volume and utilization dictate when self-hosting pays off." },
+      { "type": "prerequisite-for", "target": "gpu-sizing-and-batching", "note": "Prefill vs decode physics govern GPU selection." },
+      { "type": "related-to", "target": "unit-economics", "note": "Apply FinOps unit cost discipline to token spend." }
     ]
   }
 ]

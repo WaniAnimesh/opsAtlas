@@ -87,7 +87,7 @@
       "facts": ["Netflix's 2011 'Simian Army' post describes Chaos Monkey randomly disabling production instances and other tools simulating larger outages.", "Netflix engineers later co-authored the Principles of Chaos Engineering."],
       "interpretation": ["Regular, small, expected failures shift design incentives toward redundancy and graceful degradation.", "The practice depends on strong observability and automation; copying the tools without those is risky."],
       "lessons": ["Make failure routine so resilience is tested continuously.", "Start with small blast radius and clear abort conditions."],
-      "summary": "Resilience is a habit you practise."
+      "summary": "Resilience is a habit you practice."
     },
     "relations": [
       { "type": "example-of", "target": "chaos-engineering", "note": "The canonical example." },
@@ -120,6 +120,250 @@
       { "type": "example-of", "target": "microservices", "note": "Early large-scale service-oriented architecture." },
       { "type": "example-of", "target": "conways-law", "note": "Team structure and system structure changed together." },
       { "type": "example-of", "target": "database-per-service", "note": "No direct database access between services." }
+    ]
+  },
+  {
+    "id": "amazon-prime-video-monolith-consolidation",
+    "title": "Amazon Prime Video: Consolidating Distributed Microservices into a Monolith",
+    "type": "case-study",
+    "layer": "case-studies",
+    "subcategory": "companies",
+    "secondaryLayers": ["architecture-decisions", "compute", "cost"],
+    "description": "How Prime Video's audio/video quality monitoring team reduced infrastructure costs by ~90% by consolidating a Step Functions + Lambda pipeline into a single process.",
+    "tags": ["amazon", "prime video", "monolith", "serverless", "microservices", "cost reduction"],
+    "aliases": ["Prime Video monolith", "Prime Video microservices to monolith"],
+    "difficulty": "decision",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sources": [
+      { "title": "Scaling up the Prime Video audio/video monitoring service and reducing costs by 90%", "url": "https://www.primevideotech.com/video-streaming/scaling-up-the-prime-video-audio-video-monitoring-service-and-reducing-costs-by-90", "publisher": "Prime Video Tech" }
+    ],
+    "sections": {
+      "overview": "In 2023, Prime Video's Video Quality Analysis team published how their distributed serverless pipeline (AWS Step Functions, AWS Lambda, and S3 for intermediate video frames) hit scaling limits and high orchestration costs — and how moving those components into a single monolithic container process cut costs by over 90%.",
+      "context": "The service analyzed every live video stream frame-by-frame to detect defects like audio-video sync issues or frame corruption.",
+      "challenge": "Process high-throughput video frames continuously across thousands of live streams without hitting Step Functions state-transition bottlenecks or S3 tier-1 request costs.",
+      "facts": [
+        "The initial architecture used distributed components orchestrated by AWS Step Functions, storing intermediate video frames in Amazon S3 between Lambda-based detectors.",
+        "At ~5% of expected load, Step Functions state transitions and S3 read/write traffic became both the primary scaling bottleneck and the dominant cost drivers.",
+        "Consolidating the media converter, detectors, and orchestrator into a single process running on Amazon ECS eliminated intermediate S3 transfers and Step Functions transitions, cutting infrastructure costs by more than 90% while improving scaling headroom."
+      ],
+      "interpretation": [
+        "Distributed boundaries placed in the middle of a high-throughput data pipeline turn cheap in-memory handoffs into expensive serialization, network I/O, and per-transition billing.",
+        "Serverless was valuable for building the first version quickly, but steady high-throughput media processing favors long-lived single-process containers."
+      ],
+      "lessons": [
+        "Do not split tightly coupled, high-bandwidth pipeline stages across network boundaries.",
+        "Architecture is reversible when you measure unit costs; moving back toward a monolith is often the right scaling step.",
+        "Match compute models to traffic shape: continuous high-throughput pipelines rarely optimize on per-invocation serverless."
+      ],
+      "summary": "A landmark counterweight to microservices-by-default: moving back to a single process eliminated network serialization tax and cut costs by ~90%."
+    },
+    "relations": [
+      { "type": "example-of", "target": "monolith-vs-microservices", "note": "Demonstrates when consolidating back to a monolith beats distributed services." },
+      { "type": "example-of", "target": "containers-vs-serverless", "note": "Shows where long-lived containers outperform per-invocation serverless." },
+      { "type": "example-of", "target": "premature-microservices", "note": "Illustrates the cost of splitting a high-bandwidth pipeline prematurely." },
+      { "type": "related-to", "target": "unit-economics", "note": "Measured cost per stream drove the redesign." }
+    ]
+  },
+  {
+    "id": "stripe-payments-reliability-and-idempotency",
+    "title": "Stripe: Payments Reliability, Idempotency, and API Design",
+    "type": "case-study",
+    "layer": "case-studies",
+    "subcategory": "companies",
+    "secondaryLayers": ["reliability", "networking"],
+    "description": "How Stripe designs for >99.999% API availability using idempotency keys, load shedding, request hedging, and safe retries.",
+    "tags": ["stripe", "idempotency", "retries", "reliability", "api design", "payments"],
+    "aliases": ["Stripe idempotency", "Stripe API reliability"],
+    "difficulty": "operational",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sources": [
+      { "title": "Designing robust and predictable APIs with idempotency", "url": "https://stripe.com/blog/idempotency", "publisher": "Stripe Engineering" },
+      { "title": "Using load shedding to avoid overload", "url": "https://stripe.com/blog/load-shedding", "publisher": "Stripe Engineering" }
+    ],
+    "sections": {
+      "overview": "In financial infrastructure, retrying a timed-out request without safety guarantees risks charging a customer twice. Stripe combined client-generated idempotency keys, atomic state tracking, prioritized load shedding, and bounded retries to make partial failures safe to recover from.",
+      "challenge": "Process high-stakes payment mutations over unreliable networks while maintaining extreme availability and zero duplicate charges.",
+      "facts": [
+        "Stripe's API accepts an `Idempotency-Key` header on mutating POST requests, storing request parameters and results in an atomic recovery point so retried requests replay the exact original outcome.",
+        "Stripe classifies incoming requests into priority tiers (critical payment processing vs lower-priority dashboard/analytics traffic) and sheds lower-priority load first during saturation."
+      ],
+      "interpretation": [
+        "Safe retries are an API design contract, not just a client library setting; without idempotency, retries amplify risk as well as traffic.",
+        "Prioritized load shedding preserves core revenue paths when downstream capacity is constrained."
+      ],
+      "lessons": [
+        "Design idempotency into mutating APIs from day one so clients can retry safely.",
+        "Classify traffic by business criticality and shed low-priority requests before critical paths degrade."
+      ],
+      "summary": "Extreme reliability comes from making failures safe to retry (idempotency) and shedding non-critical work before cascades begin."
+    },
+    "relations": [
+      { "type": "example-of", "target": "retries-with-backoff", "note": "Idempotency keys make client retries safe on mutating APIs." },
+      { "type": "example-of", "target": "does-your-business-need-five-nines", "note": "Payments processing is one of the rare domains that justifies five-nines investment." },
+      { "type": "related-to", "target": "cascade-failures", "note": "Prioritized load shedding prevents overload cascades." },
+      { "type": "related-to", "target": "api-gateway", "note": "Priority classification and admission control happen at the API edge." }
+    ]
+  },
+  {
+    "id": "discord-database-migration-cassandra-to-scylla",
+    "title": "Discord: Scaling Trillions of Messages From MongoDB to Cassandra to ScyllaDB",
+    "type": "case-study",
+    "layer": "case-studies",
+    "subcategory": "companies",
+    "secondaryLayers": ["databases", "performance"],
+    "description": "How Discord evolved its message store across three database architectures and tamed tail latency with request coalescing and C++ storage engines.",
+    "tags": ["discord", "scylladb", "cassandra", "mongodb", "nosql", "tail latency", "sharding"],
+    "aliases": ["Discord ScyllaDB", "Discord trillions of messages"],
+    "difficulty": "operational",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sources": [
+      { "title": "How Discord Stores Trillions of Messages", "url": "https://discord.com/blog/how-discord-stores-trillions-of-messages", "publisher": "Discord Engineering" }
+    ],
+    "sections": {
+      "overview": "Discord's message history grew from millions of messages in MongoDB, to billions in Apache Cassandra, to trillions in ScyllaDB. Along the way, Discord paired partition-key bucketing with Rust-based request-coalescing services to eliminate hot-partition thundering herds.",
+      "challenge": "Store and serve trillions of chat messages with predictable single-digit millisecond read latency during massive concurrent channel bursts.",
+      "facts": [
+        "Discord migrated from MongoDB to Cassandra in 2017 when working sets outgrew RAM, partitioning messages by `(channel_id, bucket)` so partitions stayed bounded over time.",
+        "At 177 Cassandra nodes, JVM garbage-collection pauses and compaction maintenance caused unpredictable p99 latency spikes.",
+        "Migrating to a 72-node ScyllaDB cluster (C++, shard-per-core) alongside Rust data services that coalesce identical concurrent reads cut read p99 latency from 40–125ms down to ~15ms."
+      ],
+      "interpretation": [
+        "Data model design (time-bucketed partition keys) mattered as much as the database engine itself.",
+        "Application-level request coalescing solved the hot-partition thundering herd problem that no storage engine alone can eliminate."
+      ],
+      "lessons": [
+        "Design partition keys for bounded growth and even distribution before scale hits.",
+        "Use request coalescing in front of stateful stores to collapse thundering herds on popular keys."
+      ],
+      "summary": "At trillion-row scale, predictable latency requires both an access-pattern-aligned NoSQL schema and request coalescing in front of hot partitions."
+    },
+    "relations": [
+      { "type": "example-of", "target": "sql-vs-nosql", "note": "Classic extreme-scale workload with a known `(channel, time-bucket)` access pattern." },
+      { "type": "example-of", "target": "sharding", "note": "Time-bucketed composite partition keys prevent unbounded hot partitions." },
+      { "type": "related-to", "target": "thundering-herd", "note": "Request coalescing collapses concurrent reads on viral channels." }
+    ]
+  },
+  {
+    "id": "shopify-modular-monolith",
+    "title": "Shopify: Scaling a Modular Monolith at Global Commerce Scale",
+    "type": "case-study",
+    "layer": "case-studies",
+    "subcategory": "companies",
+    "secondaryLayers": ["architecture-decisions"],
+    "description": "How Shopify scaled a massive Ruby on Rails codebase to thousands of engineers by enforcing strict in-process component boundaries rather than splitting into hundreds of microservices.",
+    "tags": ["shopify", "modular monolith", "packwerk", "monolith", "rails", "boundaries"],
+    "aliases": ["Shopify monolith", "Packwerk"],
+    "difficulty": "decision",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sources": [
+      { "title": "Deconstructing the Monolith: Designing Software that Maximizes Developer Productivity", "url": "https://shopify.engineering/deconstructing-monolith-designing-software-maximizes-developer-productivity", "publisher": "Shopify Engineering" }
+    ],
+    "sections": {
+      "overview": "Instead of decomposing its core commerce platform into hundreds of network-separated microservices, Shopify invested in modularizing its Rails monolith into domain components with explicit public APIs and automated static boundary enforcement (Packwerk).",
+      "challenge": "Maintain fast developer velocity across thousands of engineers working on a single large codebase without suffering either Big Ball of Mud coupling or distributed microservices overhead.",
+      "facts": [
+        "Shopify reorganized its core Rails application into self-contained business components (e.g., Billing, Inventory, Shipping) with explicit public interfaces.",
+        "To prevent boundary erosion, Shopify built and open-sourced Packwerk to detect and gradually eliminate cross-component privacy and dependency violations in CI.",
+        "The single deployable unit handles peak Black Friday / Cyber Monday traffic across horizontally scaled stateless pods and sharded MySQL pods."
+      ],
+      "interpretation": [
+        "Modularity is a code and ownership property; distribution over a network is an operational deployment choice. You can achieve the first without paying for the second.",
+        "Automated fitness functions (like Packwerk) are what keep a modular monolith from decaying back into a tangled monolith."
+      ],
+      "lessons": [
+        "Enforce module boundaries automatically in CI before reaching for microservices.",
+        "A well-structured modular monolith scales far beyond what most startups and growth companies will ever encounter."
+      ],
+      "summary": "Proves that enforced in-process modularity scales to thousands of engineers and massive global peak traffic without microservice sprawl."
+    },
+    "relations": [
+      { "type": "example-of", "target": "modular-monolith", "note": "The canonical large-scale modular monolith." },
+      { "type": "example-of", "target": "modular-monolith-vs-microservices", "note": "Shows how automated boundaries defer or eliminate microservice extraction." },
+      { "type": "example-of", "target": "architecture-fitness-functions", "note": "Packwerk enforces module boundaries automatically in CI." }
+    ]
+  },
+  {
+    "id": "slack-vitess-mysql-sharding",
+    "title": "Slack: Scaling MySQL Horizontally With Vitess",
+    "type": "case-study",
+    "layer": "case-studies",
+    "subcategory": "companies",
+    "secondaryLayers": ["databases"],
+    "description": "How Slack migrated from workspace-sharded MySQL to Vitess to decouple application logic from shard topology and handle massive enterprise workspaces.",
+    "tags": ["slack", "vitess", "mysql", "sharding", "horizontal scaling", "database"],
+    "aliases": ["Slack Vitess", "Slack MySQL sharding"],
+    "difficulty": "operational",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sources": [
+      { "title": "Scaling Datastores at Slack with Vitess", "url": "https://slack.engineering/scaling-datastores-at-slack-with-vitess/", "publisher": "Slack Engineering" }
+    ],
+    "sections": {
+      "overview": "Slack originally sharded MySQL by workspace ID. As enterprise customers grew to hundreds of thousands of users inside a single workspace, workspace-level shards became hot spots. Slack adopted Vitess as a transparent sharding middleware to split data along finer keys (such as channel ID) without rewriting every application query.",
+      "challenge": "Overcome single-workspace hot shards and manual shard-rebalancing pain across thousands of MySQL hosts with minimal downtime.",
+      "facts": [
+        "Workspace-level sharding worked well for small teams but broke down when single enterprise workspaces exceeded what one MySQL primary could handle.",
+        "Vitess introduced connection pooling, query routing, and live resharding (VReplication), allowing Slack to migrate over 99% of database traffic onto Vitess-managed shards."
+      ],
+      "interpretation": [
+        "Tenant-based shard keys are simple early on, but skewed 'whale tenants' eventually create hot shards that require a finer shard key or automated resharding.",
+        "Sharding middleware moves topology awareness out of application code so resharding becomes an infrastructure operation."
+      ],
+      "lessons": [
+        "Audit shard keys against power-law (whale tenant) skew, not just average tenant size.",
+        "Invest in connection pooling and live-resharding tooling before shard count grows into the hundreds."
+      ],
+      "summary": "Illustrates both the real limits of naive tenant sharding and how Vitess lets MySQL scale horizontally without abandoning relational semantics."
+    },
+    "relations": [
+      { "type": "example-of", "target": "sharding", "note": "Real-world horizontal sharding and resharding of MySQL." },
+      { "type": "example-of", "target": "mysql", "note": "MySQL + Vitess at extreme scale." },
+      { "type": "related-to", "target": "over-sharding", "note": "Highlights shard-key selection and hot-shard skew tradeoffs." }
+    ]
+  },
+  {
+    "id": "aws-kinesis-2020-cascade-study",
+    "title": "AWS US-EAST-1 (Nov 2020): Kinesis Thread-Limit Cascade",
+    "type": "case-study",
+    "layer": "case-studies",
+    "subcategory": "companies",
+    "secondaryLayers": ["reliability", "messaging"],
+    "description": "How a routine Kinesis front-end fleet expansion exceeded OS thread limits and cascaded across Cognito, CloudWatch, and Lambda in US-EAST-1.",
+    "tags": ["aws", "kinesis", "cascade failure", "thread limit", "cellular architecture", "us-east-1"],
+    "aliases": ["AWS Kinesis 2020 outage", "Kinesis thread limit"],
+    "difficulty": "operational",
+    "status": "published",
+    "lastReviewed": "2026-11-24",
+    "sources": [
+      { "title": "Summary of the Amazon Kinesis Event in the Northern Virginia (US-EAST-1) Region", "url": "https://aws.amazon.com/message/11201/", "publisher": "Amazon Web Services" }
+    ],
+    "incidents": ["aws-us-east-1-2020-kinesis"],
+    "sections": {
+      "overview": "On November 25, 2020, a routine capacity addition to the Amazon Kinesis Data Streams front-end fleet in US-EAST-1 pushed every front-end server over an operating-system maximum thread limit. Because each front-end server opened threads to communicate with every peer in the fleet, adding capacity broke shard-map caching across the entire fleet and cascaded into dependent AWS services.",
+      "challenge": "Scale a stateful-cache front-end fleet safely without introducing O(N) per-node resource exhaustion or turning one regional service into a control-plane single point of failure.",
+      "facts": [
+        "Each Kinesis front-end server created OS threads proportional to the total number of front-end servers in the fleet.",
+        "Adding a small number of servers during routine capacity expansion pushed every existing server past the OS thread-count ceiling, preventing shard-map cache construction.",
+        "Dependent services in US-EAST-1 — including CloudWatch, Cognito, EventBridge, and Lambda — suffered cascading errors for roughly 17 hours during controlled recovery."
+      ],
+      "interpretation": [
+        "Even 'add capacity' is a dangerous change when per-node resource consumption scales linearly with fleet size.",
+        "Cellular architecture (capping fleet cell sizes) eliminates global O(N) cliff failures and limits blast radius to one cell."
+      ],
+      "lessons": [
+        "Bound fleet sizes with cells so per-host connections and threads have a hard mathematical upper bound.",
+        "Map transitive control-plane dependencies and keep status/alerting tooling independent of the data planes it monitors."
+      ],
+      "summary": "Adding capacity can trigger an outage when peer-to-peer threads grow linearly with fleet size; cellular isolation prevents fleet-wide cliffs."
+    },
+    "relations": [
+      { "type": "example-of", "target": "cascade-failures", "note": "Single-service exhaustion cascaded across regional control planes." },
+      { "type": "example-of", "target": "single-point-of-failure", "note": "Unbounded single-fleet topology acted as a regional SPOF." },
+      { "type": "related-to", "target": "regions-and-availability-zones", "note": "Demonstrates regional blast radius vs AZ isolation." }
     ]
   }
 ]

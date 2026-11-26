@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IncidentSummary } from "../../../lib/content";
 import { AtlasBrowser } from "./AtlasBrowser";
 
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
+}));
+
 function inc(slug: string, title: string, org: string, domain: string): IncidentSummary {
   return {
     slug,

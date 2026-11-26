@@ -1,174 +1,213 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import type { FeaturedIncident } from "../../../lib/featured";
+import type { QuestionLink } from "../../../lib/atlas/load";
+import type { SearchDoc } from "../../../lib/atlas/search";
 import type { Journey, Layer } from "../../../lib/atlas/types";
-import { entityHref, journeyHref } from "../../../lib/atlas/meta";
+import { formatDuration, formatFailureDomain, formatIncidentDate } from "../../../lib/failure-domains";
+import type { FeaturedIncident } from "../../../lib/featured";
 import { LayerGrid } from "../atlas/LayerGrid";
+import { buttonClass, cardClass } from "../ui";
+import { BranchingJourneyWidget, type BranchingJourneyPreview } from "./BranchingJourneyWidget";
+import { GraphSpotlight } from "./GraphSpotlight";
+import { HeroSearch } from "./HeroSearch";
+import { StartHereTabs } from "./StartHereTabs";
 
 export const HEADLINE = "Navigate Architecture Decisions. Understand the Tradeoffs. Build Better Systems.";
 export const HERO_SENTENCE =
   "A decision-centric knowledge platform for engineers and architects navigating cloud infrastructure, distributed systems, reliability, performance, security, and platform engineering.";
 
-export const ENTRY_POINTS: ReadonlyArray<{ label: string; href: string; primary?: boolean }> = [
-  { label: "Explore Architecture Decisions", href: "/decisions/", primary: true },
+export const PRIMARY_CTA = { label: "Explore Architecture Decisions", href: "/decisions/" } as const;
+export const SECONDARY_CTA = { label: "Open the Knowledge Graph", href: "/graph/" } as const;
+
+export const HERO_INLINE_LINKS: ReadonlyArray<{ label: string; href: string }> = [
   { label: "Browse Technologies", href: "/technologies/" },
   { label: "Explore Failure Patterns", href: "/failure-patterns/" },
-  { label: "Navigate the Knowledge Graph", href: "/graph/" },
+  { label: "Try the Incident Simulator", href: "/simulator/" },
 ];
 
-const ctaBase = "inline-block rounded-md px-4 py-2.5 font-semibold no-underline border border-accent";
-
-export interface HomeQuestion {
-  q: string;
-  href: string;
-}
-
-export interface JourneyPreviewStep {
-  id: string;
-  type: Parameters<typeof entityHref>[0]["type"];
-  title: string;
-  why: string;
+export interface HomeStats {
+  entities: number;
+  decisions: number;
+  failurePatterns: number;
+  relations: number;
+  domains: number;
 }
 
 export interface HomeViewProps {
-  questions: HomeQuestion[];
+  questions: QuestionLink[];
   journeys: Journey[];
-  featuredJourney: { journey: Journey; steps: JourneyPreviewStep[] } | null;
+  featuredJourney: BranchingJourneyPreview | null;
   layers: Layer[];
   layerCounts: Record<string, number>;
   featured: FeaturedIncident[];
-  stats: { entities: number; relations: number; layers: number };
+  searchDocs: SearchDoc[];
+  stats: HomeStats;
 }
 
-export function HomeView({ questions, journeys, featuredJourney, layers, layerCounts, featured, stats }: HomeViewProps): ReactNode {
+export function HomeView({
+  questions,
+  journeys,
+  featuredJourney,
+  layers,
+  layerCounts,
+  featured,
+  searchDocs,
+  stats,
+}: HomeViewProps): ReactNode {
   return (
     <>
-      <section aria-labelledby="hero-heading" className="py-4 sm:py-8">
-        <h1 id="hero-heading" className="m-0 max-w-4xl text-3xl font-bold sm:text-4xl">
+      <section aria-labelledby="hero-heading" className="hero-backdrop rounded-2xl border border-line px-5 py-8 sm:px-8 sm:py-10">
+        <h1 id="hero-heading" className="m-0 max-w-4xl text-3xl font-bold tracking-tight sm:text-4xl">
           {HEADLINE}
         </h1>
-        <p className="mt-3 max-w-3xl text-base text-muted sm:text-lg">{HERO_SENTENCE}</p>
-        <div className="mt-5 flex flex-wrap gap-3">
-          {ENTRY_POINTS.map((e) => (
-            <Link key={e.href} href={e.href} className={`${ctaBase} ${e.primary ? "bg-accent text-bg" : "text-accent"}`}>
-              {e.label}
-            </Link>
-          ))}
+        <p className="mt-3 mb-0 max-w-3xl text-base text-muted sm:text-lg">{HERO_SENTENCE}</p>
+
+        <HeroSearch docs={searchDocs} />
+
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <Link href={PRIMARY_CTA.href} className={buttonClass("primary", "px-5 py-2.5 text-sm sm:text-base")}>
+            {PRIMARY_CTA.label} <span aria-hidden="true">→</span>
+          </Link>
+          <Link href={SECONDARY_CTA.href} className={buttonClass("secondary", "px-5 py-2.5 text-sm sm:text-base")}>
+            {SECONDARY_CTA.label}
+          </Link>
         </div>
-        <dl className="mt-6 flex flex-wrap gap-6 text-sm">
+
+        <ul className="mt-4 m-0 flex list-none flex-wrap items-center gap-x-5 gap-y-1.5 p-0 text-sm">
+          {HERO_INLINE_LINKS.map((link) => (
+            <li key={link.href}>
+              <Link href={link.href} className="font-medium text-accent underline-offset-4 hover:underline">
+                {link.label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+
+        <dl className="mt-7 mb-0 grid grid-cols-2 gap-4 border-t border-line pt-5 text-sm sm:flex sm:flex-wrap sm:gap-8">
           <div>
-            <dt className="text-muted">Topics</dt>
-            <dd className="m-0 font-mono text-lg font-semibold">{stats.entities}</dd>
+            <dt className="text-muted">Core Topics</dt>
+            <dd className="m-0 font-mono text-lg font-semibold text-fg">{stats.entities}</dd>
           </div>
           <div>
-            <dt className="text-muted">Typed relationships</dt>
-            <dd className="m-0 font-mono text-lg font-semibold">{stats.relations}</dd>
+            <dt className="text-muted">Decisions &amp; Comparisons</dt>
+            <dd className="m-0 font-mono text-lg font-semibold text-fg">{stats.decisions}</dd>
           </div>
           <div>
-            <dt className="text-muted">Knowledge layers</dt>
-            <dd className="m-0 font-mono text-lg font-semibold">{stats.layers}</dd>
+            <dt className="text-muted">Failure Patterns</dt>
+            <dd className="m-0 font-mono text-lg font-semibold text-fg">{stats.failurePatterns}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">Graph Edges</dt>
+            <dd className="m-0 font-mono text-lg font-semibold text-fg">{stats.relations}</dd>
           </div>
         </dl>
       </section>
 
-      <section aria-labelledby="questions-heading" className="mt-6">
-        <h2 id="questions-heading" className="text-2xl font-semibold">
-          Start with a question
-        </h2>
-        <ul className="mt-3 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2 lg:grid-cols-3" data-testid="home-questions">
-          {questions.map((q) => (
-            <li key={q.q}>
-              <Link
-                href={q.href}
-                className="block rounded-md border border-border bg-surface px-4 py-3 font-medium text-accent no-underline hover:border-accent hover:underline"
-              >
-                {q.q}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <StartHereTabs questions={questions} journeys={journeys} />
 
-      {featuredJourney ? (
-        <section aria-labelledby="journey-heading" className="mt-10">
-          <h2 id="journey-heading" className="text-2xl font-semibold">
-            A decision journey: {featuredJourney.journey.title.toLowerCase()}
-          </h2>
-          <p className="mt-1 max-w-3xl text-muted">{featuredJourney.journey.summary}</p>
-          <ol className="mt-3 flex list-none flex-wrap items-center gap-2 p-0" data-testid="journey-preview">
-            {featuredJourney.steps.map((s, i) => (
-              <li key={s.id} className="flex items-center gap-2">
-                {i > 0 ? <span aria-hidden="true" className="text-muted">→</span> : null}
-                <Link
-                  href={entityHref(s)}
-                  title={s.why}
-                  className="rounded border border-border bg-surface px-2 py-1 text-sm text-accent no-underline hover:underline"
-                >
-                  {s.title}
-                </Link>
-              </li>
-            ))}
-          </ol>
-          <p className="mt-3">
-            <Link href={journeyHref(featuredJourney.journey.id)} className="font-medium text-accent">
-              Follow the journey with explanations for every step
-            </Link>
-          </p>
-        </section>
-      ) : null}
+      {featuredJourney ? <BranchingJourneyWidget preview={featuredJourney} /> : null}
 
-      <section aria-labelledby="problems-heading" className="mt-10">
-        <h2 id="problems-heading" className="text-2xl font-semibold">
-          Start from a problem
-        </h2>
-        <ul className="mt-3 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
-          {journeys.map((j) => (
-            <li key={j.id}>
-              <Link href={journeyHref(j.id)} className="text-accent underline-offset-4 hover:underline">
-                {j.title}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section aria-labelledby="layers-heading" className="mt-10">
-        <h2 id="layers-heading" className="text-2xl font-semibold">
-          The 19 layers of the Atlas
-        </h2>
+      <section aria-labelledby="domains-heading" className="mt-14">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="domains-heading" className="m-0 text-2xl font-semibold tracking-tight">
+              Explore by Domain
+            </h2>
+            <p className="mt-1 mb-0 text-sm text-muted">
+              Architectural domains separated cleanly from cross-cutting disciplines and decision tools.
+            </p>
+          </div>
+          <Link href="/domains/" className="text-sm font-medium text-accent underline-offset-4 hover:underline">
+            View full domain directory →
+          </Link>
+        </div>
         <LayerGrid layers={layers} counts={layerCounts} />
       </section>
 
+      <GraphSpotlight entityCount={stats.entities} relationCount={stats.relations} />
+
       {featured.length > 0 ? (
-        <section aria-labelledby="featured-heading" className="mt-10">
-          <h2 id="featured-heading" className="text-2xl font-semibold">
-            Learn from real incidents
-          </h2>
-          <p className="mt-1 text-muted">
-            Sourced postmortems from the OpsAtlas incident library. Practise the same decisions in the{" "}
-            <Link href="/simulator/" className="text-accent">
-              simulator
+        <section aria-labelledby="featured-heading" className="mt-14">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 id="featured-heading" className="m-0 text-2xl font-semibold tracking-tight">
+                Learn from real incidents
+              </h2>
+              <p className="mt-1 mb-0 text-sm text-muted">
+                Source-cited postmortems from the OpsAtlas incident library. Practice the same decisions in the{" "}
+                <Link href="/simulator/" className="text-accent">
+                  simulator
+                </Link>
+                .
+              </p>
+            </div>
+            <Link href="/incidents/" className="text-sm font-medium text-accent underline-offset-4 hover:underline">
+              Browse all incidents →
             </Link>
-            .
-          </p>
-          <ul className="mt-4 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3">
-            {featured.map((i) => (
-              <li key={i.slug} data-testid="featured-item" className="rounded-md border border-border bg-surface p-4">
-                <h3 className="m-0 text-lg font-semibold">
-                  <Link href={`/atlas/incidents/${i.slug}/`} className="text-accent underline-offset-4 hover:underline">
-                    {i.title}
-                  </Link>
-                </h3>
-                <p className="mt-2 mb-0 text-sm text-muted">
-                  <span className="sr-only">Provider: </span>
-                  {i.org}
-                </p>
-                <p className="mt-2 mb-0">
-                  <span className="sr-only">Failure domain: </span>
-                  <span className="rounded border border-border px-2 py-0.5 font-mono text-xs text-fg">{i.failureDomain}</span>
-                </p>
-              </li>
-            ))}
+          </div>
+
+          <ul className="mt-5 m-0 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3">
+            {featured.map((i) => {
+              const dateLabel = formatIncidentDate(i.incidentDate);
+              const impactLabel = i.impactSummary ?? formatDuration(i.durationMinutes);
+              const domainLabel = formatFailureDomain(i.failureDomain);
+              return (
+                <li
+                  key={i.slug}
+                  data-testid="featured-item"
+                  className={cardClass(false, "flex flex-col justify-between bg-surface")}
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                      <span className="font-medium text-fg">
+                        <span className="sr-only">Provider: </span>
+                        {i.org}
+                      </span>
+                      <time dateTime={i.incidentDate} className="font-mono">
+                        {dateLabel}
+                      </time>
+                    </div>
+
+                    <h3 className="mt-2 mb-0 text-base font-semibold">
+                      <Link
+                        href={`/incidents/${i.slug}/`}
+                        className="text-fg underline-offset-4 hover:text-accent hover:underline"
+                      >
+                        {i.title}
+                      </Link>
+                    </h3>
+
+                    {impactLabel ? (
+                      <p className="mt-2 mb-0 text-xs text-muted">{impactLabel}</p>
+                    ) : null}
+
+                    <div className="mt-3">
+                      <span className="sr-only">Failure domain: </span>
+                      <Link
+                        href={`/incidents/?domain=${encodeURIComponent(i.failureDomain)}`}
+                        className="inline-flex items-center rounded-full border border-border bg-bg px-2.5 py-0.5 text-xs font-medium text-fg no-underline transition hover:border-accent hover:bg-accent-soft hover:text-accent"
+                      >
+                        {domainLabel}
+                      </Link>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-3 text-xs font-semibold">
+                    <Link href={`/incidents/${i.slug}/`} className="text-accent underline-offset-4 hover:underline">
+                      Read Postmortem →
+                    </Link>
+                    {i.simulatorScenarioId ? (
+                      <Link
+                        href={`/simulator/${i.simulatorScenarioId}/brief/`}
+                        className="rounded-md bg-accent-soft px-2.5 py-1 text-accent no-underline hover:bg-accent hover:text-white"
+                      >
+                        Play in Simulator
+                      </Link>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </section>
       ) : null}

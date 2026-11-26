@@ -72,7 +72,7 @@ describe("ScoringService.computeDebrief", () => {
       expect(debrief.scores[key]).toBeLessThanOrEqual(debrief.maxScore);
       expect(debrief.labels[key]).toBeTruthy();
     }
-    expect(debrief.incidentSlug).toBe("aws-us-east-1-2021-kinesis");
+    expect(debrief.incidentSlug).toBe("aws-us-east-1-2020-kinesis");
     expect(debrief.scores.diagnosticQuality).toBe(10);
     expect(debrief.scores.riskManagement).toBe(10);
     expect(debrief.scores.communication).toBe(10);

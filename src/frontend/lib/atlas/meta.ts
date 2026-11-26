@@ -1,5 +1,36 @@
 /** Display metadata for entity types and relation types. Pure; no Node imports. */
-import type { AtlasEntity, EntityType, RelationFamily, RelationType, SectionKey } from "./types";
+import type { AtlasEntity, EntityType, LayerCluster, RelationFamily, RelationType, SectionKey } from "./types";
+
+export const CLUSTER_META: Record<
+  Exclude<LayerCluster, "interactive-tool">,
+  { label: string; description: string }
+> = {
+  "core-infrastructure": {
+    label: "Core Infrastructure",
+    description: "Foundational compute, networking, data, storage, messaging, and AI infrastructure domains.",
+  },
+  "cross-cutting": {
+    label: "Cross-Cutting Disciplines",
+    description: "System-wide engineering disciplines spanning security, reliability, observability, performance, cost, and platforms.",
+  },
+  "decision-tools": {
+    label: "Decision & Analysis Tools",
+    description: "Structured decision matrices, failure patterns, frameworks, stage reviews, and real-world case studies.",
+  },
+};
+
+export const CLUSTER_ORDER: ReadonlyArray<Exclude<LayerCluster, "interactive-tool">> = [
+  "core-infrastructure",
+  "cross-cutting",
+  "decision-tools",
+];
+
+/** Estimates reading time in minutes from entity section count and structured tables. */
+export function estimateReadMinutes(entity: Pick<AtlasEntity, "sections" | "tradeoffs" | "criteria" | "guidance">): number {
+  const sectionCount = Object.keys(entity.sections).length;
+  const extra = (entity.tradeoffs ? 2 : 0) + (entity.criteria ? 2 : 0) + (entity.guidance ? 1 : 0);
+  return Math.max(3, Math.min(12, Math.round(sectionCount * 0.6 + extra)));
+}
 
 export interface TypeMeta {
   label: string;
@@ -78,7 +109,7 @@ export const TYPE_ORDER: EntityType[] = [
   "review",
 ];
 
-/** Fill colours for graph nodes; each passes 3:1 against white for UI contrast. */
+/** Fill colors for graph nodes; each passes 3:1 against white for UI contrast. */
 export const TYPE_COLOR: Record<EntityType, string> = {
   decision: "#0550ae",
   comparison: "#0a6d8f",
@@ -101,7 +132,7 @@ export function entityHref(e: Pick<AtlasEntity, "id" | "type">): string {
 }
 
 export function layerHref(layerId: string): string {
-  return `/layers/${layerId}/`;
+  return `/domains/${layerId}/`;
 }
 
 export function journeyHref(id: string): string {

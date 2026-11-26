@@ -1,6 +1,6 @@
 {
   "id": "scenario-kinesis-2021-v1",
-  "incident_slug": "aws-us-east-1-2021-kinesis",
+  "incident_slug": "aws-us-east-1-2020-kinesis",
   "title": "Kinesis Cascade: Diagnosing a Control Plane Failure",
   "objective": "Identify the root cause of a cascading AWS service failure and apply correct mitigation before customer impact exceeds the SLO threshold.",
   "difficulty": "intermediate",
@@ -10,43 +10,198 @@
   "skill_tags": ["capacity-management", "cascading-failures", "observability", "cloud-operations"],
   "version": "1.0.0",
   "definition": {
-    "initial_state_id": "state-normal",
+    "initial_state_id": "state-kinesis-overloaded",
     "states": {
-      "state-normal": {
-        "id": "state-normal",
-        "is_terminal": false,
-        "service_health": { "kinesis": "healthy", "lambda": "healthy" },
-        "metrics": { "kinesis_put_latency_p99_ms": 12, "lambda_error_rate_pct": 0.1 },
-        "dependencies": {},
-        "customer_impact": "No customer impact. All services operating within SLO.",
-        "evidence_available": ["ev-kinesis-metrics"],
-        "active_alerts": []
-      },
       "state-kinesis-overloaded": {
         "id": "state-kinesis-overloaded",
         "is_terminal": false,
-        "service_health": { "kinesis": "degraded", "lambda": "degraded" },
-        "metrics": { "kinesis_put_latency_p99_ms": 4500, "lambda_error_rate_pct": 35.0 },
-        "dependencies": { "kinesis": "front-end-thread-limit-exceeded" },
-        "customer_impact": "Authentication failures affecting approximately 30 percent of sign-in requests.",
-        "evidence_available": ["ev-kinesis-metrics", "ev-capacity-change-log"],
-        "active_alerts": ["KINESIS_HIGH_LATENCY", "LAMBDA_ERROR_RATE_HIGH"]
+        "service_health": {
+          "kinesis": "degraded",
+          "lambda": "degraded",
+          "cognito": "degraded",
+          "cloudwatch": "degraded"
+        },
+        "metrics": {
+          "kinesis_put_latency_p99_ms": 4500,
+          "lambda_error_rate_pct": 35.0,
+          "frontend_os_thread_utilization_pct": 100,
+          "shard_map_cache_valid_pct": 24
+        },
+        "dependencies": {
+          "kinesis": "front-end-thread-limit-exceeded",
+          "cloudwatch": "depends-on-kinesis-us-east-1",
+          "cognito": "depends-on-kinesis-us-east-1"
+        },
+        "customer_impact": "PutRecord errors cascading across US-EAST-1; authentication failures affecting ~30% of sign-in requests and CloudWatch alarms delayed.",
+        "evidence_available": [
+          "ev-kinesis-metrics",
+          "ev-capacity-change-log",
+          "ev-os-thread-logs",
+          "ev-dependency-map"
+        ],
+        "active_alerts": [
+          "KINESIS_HIGH_LATENCY",
+          "LAMBDA_ERROR_RATE_HIGH",
+          "COGNITO_AUTH_DEGRADED"
+        ]
+      },
+      "state-fleet-exhausted": {
+        "id": "state-fleet-exhausted",
+        "is_terminal": false,
+        "service_health": {
+          "kinesis": "down",
+          "lambda": "down",
+          "cognito": "down",
+          "cloudwatch": "down"
+        },
+        "metrics": {
+          "kinesis_put_latency_p99_ms": 12000,
+          "lambda_error_rate_pct": 78.5,
+          "frontend_os_thread_utilization_pct": 100,
+          "shard_map_cache_valid_pct": 4
+        },
+        "dependencies": {
+          "kinesis": "peer-thread-exhaustion-amplified",
+          "cloudwatch": "alarms-blinded"
+        },
+        "customer_impact": "CRITICAL: Adding more servers increased O(N) peer-to-peer threads on every host, collapsing remaining Kinesis front-end nodes and blinding CloudWatch.",
+        "evidence_available": [
+          "ev-kinesis-metrics",
+          "ev-capacity-change-log",
+          "ev-os-thread-logs",
+          "ev-dependency-map"
+        ],
+        "active_alerts": [
+          "KINESIS_TOTAL_OUTAGE",
+          "CLOUDWATCH_INGEST_HALTED",
+          "OS_THREAD_CEILING_BREACH"
+        ]
+      },
+      "state-stabilizing": {
+        "id": "state-stabilizing",
+        "is_terminal": false,
+        "service_health": {
+          "kinesis": "degraded",
+          "lambda": "degraded",
+          "cognito": "healthy",
+          "cloudwatch": "degraded"
+        },
+        "metrics": {
+          "kinesis_put_latency_p99_ms": 620,
+          "lambda_error_rate_pct": 9.5,
+          "frontend_os_thread_utilization_pct": 68,
+          "shard_map_cache_valid_pct": 72
+        },
+        "dependencies": {
+          "kinesis": "fleet-size-reduced-below-thread-ceiling"
+        },
+        "customer_impact": "Capacity addition halted and excess peer nodes drained. Thread utilization dropped below OS limits; stale shard-map caches still need controlled rolling rebuild.",
+        "evidence_available": [
+          "ev-kinesis-metrics",
+          "ev-os-thread-logs",
+          "ev-dependency-map"
+        ],
+        "active_alerts": ["KINESIS_SHARD_MAP_REBUILDING"]
       },
       "state-mitigated": {
         "id": "state-mitigated",
         "is_terminal": true,
-        "service_health": { "kinesis": "healthy", "lambda": "healthy" },
-        "metrics": { "kinesis_put_latency_p99_ms": 15, "lambda_error_rate_pct": 0.2 },
+        "service_health": {
+          "kinesis": "healthy",
+          "lambda": "healthy",
+          "cognito": "healthy",
+          "cloudwatch": "healthy"
+        },
+        "metrics": {
+          "kinesis_put_latency_p99_ms": 15,
+          "lambda_error_rate_pct": 0.2,
+          "frontend_os_thread_utilization_pct": 54,
+          "shard_map_cache_valid_pct": 100
+        },
         "dependencies": {},
-        "customer_impact": "All services recovered. Customer impact resolved.",
+        "customer_impact": "All services recovered. Shard-map caches rebuilt and peer-thread count stabilized within safe cellular bounds.",
         "evidence_available": [],
         "active_alerts": []
       }
     },
     "actions": {
+      "action-declare-incident": {
+        "id": "action-declare-incident",
+        "label": "Declare a SEV1 incident and notify via out-of-band channel",
+        "preconditions": [],
+        "time_cost": 2,
+        "effects": [],
+        "side_effects": [],
+        "delayed_effects": [],
+        "reversible": true,
+        "rationale_options": [
+          "Customer impact exceeds SEV1 thresholds; team needs to coordinate",
+          "Breadth of affected services requires multi-team response and out-of-band status updates"
+        ]
+      },
+      "action-check-logs": {
+        "id": "action-check-logs",
+        "label": "Review CloudWatch and Kinesis front-end error logs",
+        "preconditions": [],
+        "time_cost": 5,
+        "effects": [],
+        "side_effects": [],
+        "delayed_effects": [],
+        "reversible": true,
+        "rationale_options": [
+          "Logs will confirm whether Kinesis is rejecting requests due to OS thread exhaustion",
+          "Error patterns in logs will identify which downstream services are affected"
+        ]
+      },
+      "action-add-more-servers": {
+        "id": "action-add-more-servers",
+        "label": "Add 50% more Kinesis front-end servers to absorb traffic",
+        "preconditions": [{ "field": "service_health.kinesis", "operator": "eq", "value": "degraded" }],
+        "time_cost": 10,
+        "effects": [{ "field": "service_health.kinesis", "value": "down" }],
+        "side_effects": [{ "field": "metrics.lambda_error_rate_pct", "value": 78.5 }],
+        "delayed_effects": [],
+        "reversible": false,
+        "rationale_options": [
+          "High latency suggests traffic overload; adding front-end capacity should lower p99",
+          "Standard horizontal scale-out playbook for elevated API latency"
+        ]
+      },
+      "action-halt-capacity-and-drain": {
+        "id": "action-halt-capacity-and-drain",
+        "label": "Halt capacity addition and remove excess peers below thread ceiling",
+        "preconditions": [
+          { "field": "service_health.kinesis", "operator": "in", "value": ["degraded", "down"] }
+        ],
+        "time_cost": 8,
+        "effects": [{ "field": "metrics.frontend_os_thread_utilization_pct", "value": 68 }],
+        "side_effects": [],
+        "delayed_effects": [],
+        "reversible": false,
+        "rationale_options": [
+          "OS thread logs prove each peer creates O(N) threads; shrinking fleet size brings hosts back under the OS thread ceiling",
+          "Reverting the capacity resize removes the trigger behind corrupted shard-map caches"
+        ]
+      },
+      "action-rolling-restart-shard-maps": {
+        "id": "action-rolling-restart-shard-maps",
+        "label": "Execute controlled rolling restart to rebuild shard-map caches",
+        "preconditions": [
+          { "field": "metrics.frontend_os_thread_utilization_pct", "operator": "lt", "value": 85 }
+        ],
+        "time_cost": 12,
+        "effects": [{ "field": "service_health.kinesis", "value": "healthy" }],
+        "side_effects": [],
+        "delayed_effects": [],
+        "reversible": false,
+        "rationale_options": [
+          "With thread counts back under OS limits, controlled restarts safely rebuild valid shard-map caches",
+          "Staged restarts prevent thundering-herd overload while restoring Cognito, CloudWatch, and Lambda"
+        ]
+      },
       "action-scale-kinesis": {
         "id": "action-scale-kinesis",
-        "label": "Scale Kinesis front-end fleet",
+        "label": "Rebalance and restart Kinesis front-end fleet with bounded cell size",
         "preconditions": [{ "field": "service_health.kinesis", "operator": "eq", "value": "degraded" }],
         "time_cost": 20,
         "effects": [{ "field": "service_health.kinesis", "value": "healthy" }],
@@ -57,42 +212,38 @@
           "Kinesis metrics show thread-limit exhaustion; scaling will restore capacity",
           "Capacity change log shows a recent automated operation modified the fleet size"
         ]
-      },
-      "action-declare-incident": {
-        "id": "action-declare-incident",
-        "label": "Declare a SEV1 incident and page the on-call team",
-        "preconditions": [],
-        "time_cost": 2,
-        "effects": [],
-        "side_effects": [],
-        "delayed_effects": [],
-        "reversible": true,
-        "rationale_options": [
-          "Customer impact exceeds SEV1 thresholds; team needs to coordinate",
-          "Breadth of affected services requires multi-team response"
-        ]
-      },
-      "action-check-logs": {
-        "id": "action-check-logs",
-        "label": "Review CloudWatch and Kinesis error logs",
-        "preconditions": [],
-        "time_cost": 5,
-        "effects": [],
-        "side_effects": [],
-        "delayed_effects": [],
-        "reversible": true,
-        "rationale_options": [
-          "Logs will confirm whether Kinesis is rejecting requests due to throttling",
-          "Error patterns in logs will identify which downstream services are affected"
-        ]
       }
     },
     "transitions": [
       {
-        "from_state_id": "state-normal",
-        "trigger": "time_elapsed",
+        "from_state_id": "state-kinesis-overloaded",
+        "trigger": "action-add-more-servers",
         "guard": null,
-        "to_state_id": "state-kinesis-overloaded",
+        "to_state_id": "state-fleet-exhausted",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-kinesis-overloaded",
+        "trigger": "action-halt-capacity-and-drain",
+        "guard": null,
+        "to_state_id": "state-stabilizing",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-fleet-exhausted",
+        "trigger": "action-halt-capacity-and-drain",
+        "guard": null,
+        "to_state_id": "state-stabilizing",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-stabilizing",
+        "trigger": "action-rolling-restart-shard-maps",
+        "guard": null,
+        "to_state_id": "state-mitigated",
         "effects": [],
         "delayed_effects": []
       },
@@ -112,10 +263,10 @@
         "type": "metrics",
         "time_cost": 0,
         "payload": {
-          "description": "Kinesis PutRecord p99 latency chart showing spike from 12ms to 4500ms at 07:35 UTC.",
+          "description": "Kinesis PutRecord p99 latency spiked from 12ms to 4,500ms at 13:52 UTC; dependent Cognito and Lambda error rates climbed sharply.",
           "data_points": [
-            { "time": "07:30", "latency_ms": 12 },
-            { "time": "07:35", "latency_ms": 4500 }
+            { "time": "13:15 UTC", "latency_ms": 12, "error_rate_pct": 0.1 },
+            { "time": "13:52 UTC", "latency_ms": 4500, "error_rate_pct": 35.0 }
           ]
         }
       },
@@ -125,10 +276,39 @@
         "type": "change_history",
         "time_cost": 2,
         "payload": {
-          "description": "Automated capacity management change log showing a fleet resize at 07:32 UTC that added servers without adjusting thread pool limits.",
-          "change_time": "2021-12-07T07:32:00Z",
-          "change_type": "capacity-resize",
+          "description": "Routine capacity addition at 13:15 UTC added new front-end servers to the monolithic US-EAST-1 Kinesis fleet.",
+          "change_time": "2020-11-25T13:15:00Z",
+          "change_type": "capacity-addition",
           "actor": "capacity-automation-v3"
+        }
+      },
+      "ev-os-thread-logs": {
+        "id": "ev-os-thread-logs",
+        "category": "Indicator",
+        "type": "logs",
+        "time_cost": 4,
+        "payload": {
+          "description": "Front-end host kernel logs show OS max thread limit exceeded due to O(N) peer-to-peer thread pools.",
+          "entries": [
+            "13:51:44Z WARN peer-mesh: active threads 32,764 / 32,768 (fleet_peers=4,096)",
+            "13:52:01Z ERROR shard-map: pthread_create failed (EAGAIN: Resource temporarily unavailable)",
+            "13:52:03Z ERROR cache-builder: failed to construct shard-map cache; rejecting PutRecord"
+          ]
+        }
+      },
+      "ev-dependency-map": {
+        "id": "ev-dependency-map",
+        "category": "Artifact",
+        "type": "topology",
+        "time_cost": 3,
+        "payload": {
+          "description": "Internal service dependency map reveals shared US-EAST-1 control-plane reliance on Kinesis.",
+          "dependents": [
+            "Amazon CloudWatch -> streams metric/alarm events via Kinesis",
+            "Amazon Cognito -> publishes auth audit events via Kinesis",
+            "AWS Lambda -> polls Kinesis event source mappings",
+            "AWS Health Dashboard -> depends on CloudWatch alerting path"
+          ]
         }
       }
     }

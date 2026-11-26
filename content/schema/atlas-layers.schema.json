@@ -1,19 +1,21 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "atlas-layers.schema.json",
-  "title": "Decision Atlas taxonomy layers",
+  "title": "Decision Atlas taxonomy domains and artifact collections",
   "type": "array",
   "items": {
     "type": "object",
     "additionalProperties": false,
-    "required": ["id", "number", "title", "purpose", "whyItMatters", "subcategories"],
+    "required": ["id", "number", "title", "cluster", "axis", "purpose", "whyItMatters", "subcategories"],
     "properties": {
       "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
       "number": { "type": "integer", "minimum": 1 },
       "title": { "type": "string" },
+      "cluster": { "type": "string", "enum": ["core-infrastructure", "cross-cutting", "decision-tools", "interactive-tool"] },
+      "axis": { "type": "string", "enum": ["domain", "artifact-type", "tool"] },
+      "badge": { "type": "string", "enum": ["Start Here", "Core", "Advanced"] },
       "purpose": { "type": "string" },
       "whyItMatters": { "type": "string" },
-      "priority": { "type": "string" },
       "subcategories": {
         "type": "array",
         "items": {

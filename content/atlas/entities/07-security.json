@@ -35,7 +35,9 @@
       { "option": "SAML 2.0", "chooseWhen": ["Enterprise customer requirement"] }
     ],
     "relations": [
-      { "type": "precedes", "target": "managed-vs-custom-identity", "note": "Protocol choice leads to who implements it." }
+      { "type": "precedes", "target": "managed-vs-custom-identity", "note": "Protocol choice leads to who implements it." },
+      { "type": "related-to", "target": "zero-trust", "note": "Strong federated identity is a pillar of zero trust." },
+      { "type": "related-to", "target": "api-gateway", "note": "API gateways commonly validate OAuth/OIDC bearer tokens at the edge." }
     ]
   },
   {
@@ -146,7 +148,9 @@
       "summary": "Powerful secrets platform; budget for operating it."
     },
     "relations": [
-      { "type": "implements", "target": "secrets-management", "note": "A full secrets management platform." }
+      { "type": "implements", "target": "secrets-management", "note": "A full secrets management platform." },
+      { "type": "mitigates", "target": "secret-sprawl", "note": "Issues short-lived dynamic credentials instead of static secrets." },
+      { "type": "related-to", "target": "managed-services-vs-self-managed", "note": "Operating HA Vault self-hosted carries real operational overhead." }
     ]
   }
 ]

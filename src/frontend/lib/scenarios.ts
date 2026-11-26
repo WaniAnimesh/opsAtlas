@@ -1,4 +1,5 @@
-import { apiUrl } from "./api";
+import { apiUrl, preferLocalSimulator } from "./api";
+import { listLocalScenarios } from "./local-simulator";
 
 export type ScenarioDifficulty = "beginner" | "intermediate" | "advanced";
 
@@ -9,6 +10,8 @@ export interface ScenarioSummary {
   objective: string;
   difficulty: ScenarioDifficulty;
   est_duration_min: number;
+  time_limit_min?: number;
+  failure_domain?: string;
   skill_tags: string[];
   version: string;
 }
@@ -31,8 +34,18 @@ export function truncateText(text: string, max: number): string {
 /** Validate one API entry; returns null when malformed. */
 export function parseScenarioSummary(value: unknown): ScenarioSummary | null {
   if (!isRecord(value)) return null;
-  const { id, incident_slug, title, objective, difficulty, est_duration_min, skill_tags, version } =
-    value;
+  const {
+    id,
+    incident_slug,
+    title,
+    objective,
+    difficulty,
+    est_duration_min,
+    time_limit_min,
+    failure_domain,
+    skill_tags,
+    version,
+  } = value;
   if (typeof id !== "string" || !ID_PATTERN.test(id)) return null;
   if (typeof title !== "string" || title.length === 0) return null;
   if (typeof objective !== "string") return null;
@@ -48,6 +61,8 @@ export function parseScenarioSummary(value: unknown): ScenarioSummary | null {
     objective: truncateText(objective, MAX_OBJECTIVE_LENGTH),
     difficulty,
     est_duration_min,
+    ...(typeof time_limit_min === "number" && Number.isFinite(time_limit_min) ? { time_limit_min } : {}),
+    ...(typeof failure_domain === "string" && failure_domain.length > 0 ? { failure_domain } : {}),
     skill_tags: skill_tags
       .filter((t): t is string => typeof t === "string" && t.length > 0)
       .slice(0, MAX_SKILL_TAGS),
@@ -63,11 +78,24 @@ export function parseScenarioList(payload: unknown): ScenarioSummary[] {
     .filter((s): s is ScenarioSummary => s !== null);
 }
 
-/** Fetch published scenarios from GET /api/v1/scenarios. */
+/**
+ * Fetch published scenarios. On deployed static origins without a configured
+ * Worker API URL (or when the API is unreachable due to a network error),
+ * loads from the bundled static scenario catalog.
+ */
 export async function fetchScenarios(signal?: AbortSignal): Promise<ScenarioSummary[]> {
+  if (preferLocalSimulator()) {
+    return listLocalScenarios(signal);
+  }
   const init: RequestInit = { headers: { Accept: "application/json" } };
   if (signal) init.signal = signal;
-  const response = await fetch(apiUrl("/api/v1/scenarios"), init);
+  let response: Response;
+  try {
+    response = await fetch(apiUrl("/api/v1/scenarios"), init);
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return listLocalScenarios(signal);
+  }
   if (!response.ok) {
     throw new Error(`Scenarios request failed (${response.status}).`);
   }

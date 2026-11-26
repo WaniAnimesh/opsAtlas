@@ -1,0 +1,13 @@
+# Legacy route 301 redirects (Cloudflare Pages)
+/atlas /incidents/ 301
+/atlas/ /incidents/ 301
+/atlas/incidents/aws-us-east-1-2021-kinesis /incidents/aws-us-east-1-2020-kinesis/ 301
+/atlas/incidents/aws-us-east-1-2021-kinesis/ /incidents/aws-us-east-1-2020-kinesis/ 301
+/incidents/aws-us-east-1-2021-kinesis /incidents/aws-us-east-1-2020-kinesis/ 301
+/incidents/aws-us-east-1-2021-kinesis/ /incidents/aws-us-east-1-2020-kinesis/ 301
+/atlas/incidents/:slug /incidents/:slug/ 301
+/atlas/incidents/:slug/ /incidents/:slug/ 301
+/layers /domains/ 301
+/layers/ /domains/ 301
+/layers/:layer /domains/:layer/ 301
+/layers/:layer/ /domains/:layer/ 301

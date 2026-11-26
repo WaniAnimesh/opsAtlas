@@ -25,12 +25,24 @@ function resolve(section: string, slug: string): AtlasEntity | null {
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { section, slug } = await params;
   const e = resolve(section, slug);
-  if (!e) return { title: "Not found | OpsAtlas" };
+  if (!e) return { title: "Not found" };
   return {
-    title: `${e.title} | ${TYPE_META[e.type].label} | OpsAtlas Decision Atlas`,
+    title: `${e.title} · ${TYPE_META[e.type].label}`,
     description: e.description,
     alternates: { canonical: entityHref(e) },
     keywords: e.tags,
+    openGraph: {
+      type: "article",
+      title: `${e.title} | OpsAtlas`,
+      description: e.question ? `${e.question} — ${e.description}` : e.description,
+      url: entityHref(e),
+      modifiedTime: e.lastReviewed,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${e.title} | OpsAtlas`,
+      description: e.description,
+    },
   };
 }
 
@@ -67,15 +79,57 @@ export default async function EntityPage({ params }: { params: Params }): Promis
     .map((l) => atlas.layerById.get(l))
     .filter((l): l is Layer => l !== undefined);
 
+  const summaryText =
+    typeof entity.sections.summary === "string"
+      ? entity.sections.summary
+      : Array.isArray(entity.sections.summary)
+        ? entity.sections.summary.join(" ")
+        : entity.description;
+
+  const structuredData: Record<string, unknown>[] = [
+    {
+      "@context": "https://schema.org",
+      "@type": "TechArticle",
+      headline: entity.title,
+      description: entity.description,
+      dateModified: entity.lastReviewed,
+      keywords: entity.tags.join(", "),
+      publisher: { "@type": "Organization", name: "OpsAtlas" },
+    },
+  ];
+
+  if (entity.question) {
+    structuredData.push({
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: [
+        {
+          "@type": "Question",
+          name: entity.question,
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: summaryText,
+          },
+        },
+      ],
+    });
+  }
+
   return (
-    <EntityView
-      entity={entity}
-      layer={layer}
-      secondaryLayers={secondaryLayers}
-      related={related}
-      lookup={lookup}
-      journeys={journeys}
-      incidents={incidents}
-    />
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
+      <EntityView
+        entity={entity}
+        layer={layer}
+        secondaryLayers={secondaryLayers}
+        related={related}
+        lookup={lookup}
+        journeys={journeys}
+        incidents={incidents}
+      />
+    </>
   );
 }

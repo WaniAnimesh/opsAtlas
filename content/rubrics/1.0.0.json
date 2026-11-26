@@ -28,7 +28,22 @@
     "state-mitigated": {
       "outcome": "mitigated",
       "recoveryFraction": 1,
-      "debrief": "The incident was mitigated and services returned to a healthy state."
+      "debrief": "The incident was fully mitigated, services returned to a healthy state, and safety and integrity invariants were preserved."
+    },
+    "state-mitigated-degraded": {
+      "outcome": "partial-recovery",
+      "recoveryFraction": 0.65,
+      "debrief": "Customer traffic was restored, but protective controls or redundancy remain degraded and require follow-up remediation."
+    },
+    "state-mitigated-with-data-loss": {
+      "outcome": "data-loss-recovery",
+      "recoveryFraction": 0.55,
+      "debrief": "Service availability was restored rapidly, but un-replicated customer writes were permanently discarded, violating the RPO=0 policy."
+    },
+    "state-outage-escalated": {
+      "outcome": "escalated",
+      "recoveryFraction": 0.2,
+      "debrief": "The chosen action amplified the failure mode and required emergency intervention from a secondary response team."
     }
   }
 }

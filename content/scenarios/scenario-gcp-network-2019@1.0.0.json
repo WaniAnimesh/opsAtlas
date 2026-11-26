@@ -1,0 +1,267 @@
+{
+  "id": "scenario-gcp-network-2019",
+  "incident_slug": "gcp-2019-06-network-congestion",
+  "title": "Multi-Region Congestion: Blinded Control Plane",
+  "objective": "Isolate a misapplied multi-region network configuration and restore backbone capacity even while production control planes time out.",
+  "difficulty": "intermediate",
+  "est_duration_min": 20,
+  "time_limit_min": 50,
+  "rubric_version": "1.0.0",
+  "skill_tags": ["network", "configuration-management", "blast-radius", "incident-response"],
+  "version": "1.0.0",
+  "definition": {
+    "initial_state_id": "state-backbone-congested",
+    "states": {
+      "state-backbone-congested": {
+        "id": "state-backbone-congested",
+        "is_terminal": false,
+        "service_health": {
+          "us-east-backbone": "degraded",
+          "cloud-networking": "degraded",
+          "prod-control-plane": "down",
+          "oob-management": "healthy"
+        },
+        "metrics": {
+          "backbone_packet_loss_pct": 38.0,
+          "backbone_utilization_pct": 100,
+          "p99_rtt_ms": 485,
+          "control_plane_rpc_success_pct": 14.0
+        },
+        "dependencies": {
+          "prod-control-plane": "shares-congested-production-backbone"
+        },
+        "customer_impact": "Severe packet loss (38%) and elevated latency across multiple US-East cloud regions; standard management RPCs timing out.",
+        "evidence_available": [
+          "ev-backbone-telemetry",
+          "ev-config-audit",
+          "ev-control-plane-status",
+          "ev-oob-access"
+        ],
+        "active_alerts": [
+          "MULTI_REGION_PACKET_LOSS",
+          "BACKBONE_CAPACITY_DROP",
+          "CONTROL_PLANE_RPC_TIMEOUTS"
+        ]
+      },
+      "state-rollback-stalled": {
+        "id": "state-rollback-stalled",
+        "is_terminal": false,
+        "service_health": {
+          "us-east-backbone": "down",
+          "cloud-networking": "down",
+          "prod-control-plane": "down",
+          "oob-management": "healthy"
+        },
+        "metrics": {
+          "backbone_packet_loss_pct": 52.0,
+          "backbone_utilization_pct": 100,
+          "p99_rtt_ms": 740,
+          "control_plane_rpc_success_pct": 6.0
+        },
+        "dependencies": {
+          "prod-control-plane": "rollback-stuck-behind-congested-links"
+        },
+        "customer_impact": "Standard automated rollback stalled over the congested production network, wasting 12 minutes while regional packet loss climbed to 52%.",
+        "evidence_available": [
+          "ev-config-audit",
+          "ev-control-plane-status",
+          "ev-oob-access"
+        ],
+        "active_alerts": [
+          "ROLLBACK_PIPELINE_TIMEOUT",
+          "MULTI_REGION_CONGESTION_CRITICAL"
+        ]
+      },
+      "state-oob-connected": {
+        "id": "state-oob-connected",
+        "is_terminal": false,
+        "service_health": {
+          "us-east-backbone": "degraded",
+          "cloud-networking": "degraded",
+          "prod-control-plane": "degraded",
+          "oob-management": "healthy"
+        },
+        "metrics": {
+          "backbone_packet_loss_pct": 34.0,
+          "backbone_utilization_pct": 98,
+          "p99_rtt_ms": 420,
+          "control_plane_rpc_success_pct": 92.0
+        },
+        "dependencies": {
+          "oob-management": "isolated-recovery-channel-active"
+        },
+        "customer_impact": "Engineers connected via the independent out-of-band management network. Ready to push a scope-verified network capacity restore.",
+        "evidence_available": [
+          "ev-config-audit",
+          "ev-backbone-telemetry"
+        ],
+        "active_alerts": ["OOB_RECOVERY_MODE_ACTIVE"]
+      },
+      "state-mitigated": {
+        "id": "state-mitigated",
+        "is_terminal": true,
+        "service_health": {
+          "us-east-backbone": "healthy",
+          "cloud-networking": "healthy",
+          "prod-control-plane": "healthy",
+          "oob-management": "healthy"
+        },
+        "metrics": {
+          "backbone_packet_loss_pct": 0.01,
+          "backbone_utilization_pct": 46,
+          "p99_rtt_ms": 18,
+          "control_plane_rpc_success_pct": 99.99
+        },
+        "dependencies": {},
+        "customer_impact": "Full backbone capacity restored across all affected US-East regions via out-of-band recovery with strict scope validation.",
+        "evidence_available": [],
+        "active_alerts": []
+      }
+    },
+    "actions": {
+      "action-declare-network-sev1": {
+        "id": "action-declare-network-sev1",
+        "label": "Declare SEV1 and alert regional networking on-call",
+        "preconditions": [],
+        "time_cost": 2,
+        "effects": [],
+        "side_effects": [],
+        "delayed_effects": [],
+        "reversible": true,
+        "rationale_options": [
+          "Multi-region packet loss impacts both cloud customers and internal tooling",
+          "Coordinating networking and SRE teams speeds up out-of-band config recovery"
+        ]
+      },
+      "action-standard-prod-rollback": {
+        "id": "action-standard-prod-rollback",
+        "label": "Run standard automated rollback over production control plane",
+        "preconditions": [{ "field": "metrics.control_plane_rpc_success_pct", "operator": "lt", "value": 50 }],
+        "time_cost": 12,
+        "effects": [{ "field": "metrics.backbone_packet_loss_pct", "value": 52.0 }],
+        "side_effects": [{ "field": "service_health.us-east-backbone", "value": "down" }],
+        "delayed_effects": [],
+        "reversible": true,
+        "rationale_options": [
+          "Attempt fastest default config rollback pipeline first",
+          "Standard release rollback usually reverts bad configs automatically"
+        ]
+      },
+      "action-switch-to-oob-management": {
+        "id": "action-switch-to-oob-management",
+        "label": "Fail over operator access to out-of-band management network",
+        "preconditions": [{ "field": "service_health.oob-management", "operator": "eq", "value": "healthy" }],
+        "time_cost": 5,
+        "effects": [{ "field": "metrics.control_plane_rpc_success_pct", "value": 92.0 }],
+        "side_effects": [],
+        "delayed_effects": [],
+        "reversible": true,
+        "rationale_options": [
+          "Control-plane logs prove standard RPCs share the congested backbone; out-of-band path bypasses congestion",
+          "Establishes a reliable low-bandwidth control channel to restore router capacity"
+        ]
+      },
+      "action-restore-scoped-network-config": {
+        "id": "action-restore-scoped-network-config",
+        "label": "Restore backbone capacity config with validated region scope",
+        "preconditions": [{ "field": "metrics.control_plane_rpc_success_pct", "operator": "gte", "value": 80 }],
+        "time_cost": 10,
+        "effects": [{ "field": "service_health.us-east-backbone", "value": "healthy" }],
+        "side_effects": [],
+        "delayed_effects": [],
+        "reversible": false,
+        "rationale_options": [
+          "Config audit confirmed a single-cluster change spilled across 4 regions; restoring prior capacity over OOB clears congestion",
+          "Adding explicit scope limits prevents the rollback from touching healthy regions"
+        ]
+      }
+    },
+    "transitions": [
+      {
+        "from_state_id": "state-backbone-congested",
+        "trigger": "action-standard-prod-rollback",
+        "guard": null,
+        "to_state_id": "state-rollback-stalled",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-backbone-congested",
+        "trigger": "action-switch-to-oob-management",
+        "guard": null,
+        "to_state_id": "state-oob-connected",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-rollback-stalled",
+        "trigger": "action-switch-to-oob-management",
+        "guard": null,
+        "to_state_id": "state-oob-connected",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-oob-connected",
+        "trigger": "action-restore-scoped-network-config",
+        "guard": null,
+        "to_state_id": "state-mitigated",
+        "effects": [],
+        "delayed_effects": []
+      }
+    ],
+    "evidence": {
+      "ev-backbone-telemetry": {
+        "id": "ev-backbone-telemetry",
+        "category": "Observable",
+        "type": "metrics",
+        "time_cost": 0,
+        "payload": {
+          "description": "Effective network capacity dropped by 55% across 4 neighboring US-East regions, driving links to 100% saturation.",
+          "data_points": [
+            { "time": "19:20 UTC", "utilization_pct": 44, "packet_loss_pct": 0.01 },
+            { "time": "19:25 UTC", "utilization_pct": 100, "packet_loss_pct": 38.0 }
+          ]
+        }
+      },
+      "ev-config-audit": {
+        "id": "ev-config-audit",
+        "category": "Artifact",
+        "type": "change_history",
+        "time_cost": 3,
+        "payload": {
+          "description": "A maintenance config intended for 12 servers in one cluster lacked a scope filter and drained links across 4 regions.",
+          "change_time": "2019-06-02T19:24:00Z",
+          "intended_scope": "12 hosts (us-east-cluster-a)",
+          "actual_scope": "4 neighboring US-East regions (wildcard match)"
+        }
+      },
+      "ev-control-plane-status": {
+        "id": "ev-control-plane-status",
+        "category": "Indicator",
+        "type": "logs",
+        "time_cost": 2,
+        "payload": {
+          "description": "Standard configuration push RPCs are timing out because they traverse the same congested production backbone.",
+          "entries": [
+            "19:28:11Z ERROR config-pusher: deadline exceeded talking to us-east-router-09 (RTT 485ms, 38% drop)",
+            "19:28:24Z WARN monitoring-ui: telemetry backend unreachable over prod-mesh"
+          ]
+        }
+      },
+      "ev-oob-access": {
+        "id": "ev-oob-access",
+        "category": "Artifact",
+        "type": "topology",
+        "time_cost": 3,
+        "payload": {
+          "description": "Independent out-of-band management network is healthy and physically isolated from the congested production links.",
+          "paths": [
+            "prod-control-plane -> congested production backbone (86% failure rate)",
+            "oob-management -> dedicated management circuit (healthy, low-bandwidth CLI/API ready)"
+          ]
+        }
+      }
+    }
+  }
+}

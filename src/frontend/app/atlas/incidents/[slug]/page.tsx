@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { getIncidentBySlug, listIncidents } from "../../../../lib/content";
-import { findScenarioForIncident } from "../../../../lib/linked-scenario";
-import { IncidentDetail } from "./IncidentDetail";
+import IncidentCanonicalPage from "../../../incidents/[slug]/page";
 
 export const dynamicParams = false;
 
@@ -18,16 +16,18 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const incident = getIncidentBySlug(slug);
-  return { title: incident ? `${incident.title} | OpsAtlas` : "Incident not found | OpsAtlas" };
+  if (!incident) return { title: "Incident not found" };
+  return {
+    title: incident.title,
+    description: incident.summary,
+    alternates: { canonical: `/incidents/${incident.slug}/` },
+  };
 }
 
-export default async function IncidentPage({
+export default async function LegacyIncidentPage({
   params,
 }: {
   params: Promise<{ slug: string }>;
 }): Promise<ReactNode> {
-  const { slug } = await params;
-  const incident = getIncidentBySlug(slug);
-  if (!incident) notFound();
-  return <IncidentDetail incident={incident} scenario={findScenarioForIncident(incident.slug)} />;
+  return <IncidentCanonicalPage params={params} />;
 }

@@ -1,15 +1,12 @@
-import path from "node:path";
 import { Suspense, type ReactNode } from "react";
-import { readScenarioIds } from "../brief/scenarioIds";
+import { getEntity } from "../../../../lib/atlas/load";
+import { entityHref } from "../../../../lib/atlas/meta";
+import { getStaticScenarioMeta, scenarioStaticParams } from "../../../../lib/scenario-files";
+import { LoadingState } from "../../components/states";
 import { DebriefClient } from "./DebriefClient";
 
 export const dynamicParams = false;
-
-/** Scenario ids are the embedded `id` fields of content/scenarios/*.json. */
-export function generateStaticParams(): { id: string }[] {
-  const dir = path.resolve(process.cwd(), "../../content/scenarios");
-  return readScenarioIds(dir).map((id) => ({ id }));
-}
+export const generateStaticParams = scenarioStaticParams;
 
 export default async function DebriefPage({
   params,
@@ -17,9 +14,19 @@ export default async function DebriefPage({
   params: Promise<{ id: string }>;
 }): Promise<ReactNode> {
   const { id } = await params;
+  const meta = getStaticScenarioMeta(id);
+  const relatedDecisions = (meta?.relatedDecisionIds ?? [])
+    .map((eid) => getEntity(eid))
+    .filter((e): e is NonNullable<typeof e> => e !== null)
+    .map((e) => ({ id: e.id, title: e.title, href: entityHref(e) }));
+
   return (
-    <Suspense fallback={<p role="status">Loading debrief…</p>}>
-      <DebriefClient scenarioId={id} />
+    <Suspense fallback={<LoadingState>Loading debrief…</LoadingState>}>
+      <DebriefClient
+        scenarioId={id}
+        {...(meta?.title ? { scenarioTitle: meta.title } : {})}
+        relatedDecisions={relatedDecisions}
+      />
     </Suspense>
   );
 }

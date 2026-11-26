@@ -1,0 +1,2301 @@
+{
+  "scenarios": [
+    {
+      "id": "scenario-ai-rag-leakage-v1",
+      "incident_slug": "ai-rag-2026-permission-leak",
+      "title": "RAG Permission Leak & Inference Token Runaway",
+      "objective": "Stop a live cross-tenant RAG data leak and 14x LLM token runaway without amplifying unauthorized data disclosure.",
+      "difficulty": "advanced",
+      "est_duration_min": 25,
+      "time_limit_min": 45,
+      "rubric_version": "1.0.0",
+      "skill_tags": [
+        "ai-security",
+        "rag-acls",
+        "inference-gateway",
+        "finops"
+      ],
+      "version": "1.0.0",
+      "definition": {
+        "initial_state_id": "state-rag-leaking",
+        "states": {
+          "state-rag-leaking": {
+            "id": "state-rag-leaking",
+            "is_terminal": false,
+            "service_health": {
+              "rag-assistant": "down",
+              "inference-gateway": "degraded",
+              "vector-index": "degraded",
+              "core-web-app": "healthy"
+            },
+            "metrics": {
+              "llm_tokens_per_min_x_baseline": 14.2,
+              "provider_429_rate_pct": 64,
+              "ttft_p95_ms": 9200,
+              "cross_tenant_leak_events_per_min": 18
+            },
+            "dependencies": {
+              "vector-index": "missing-tenant-acl-filter",
+              "rag-assistant": "uncapped-25-step-agent-retry-loop"
+            },
+            "customer_impact": "SECURITY + COST SEV1: Customers report seeing private snippets from other tenants in AI answers while LLM token spend spiked 14.2x with 64% HTTP 429 errors.",
+            "evidence_available": [
+              "ev-gateway-metrics",
+              "ev-vector-query-logs",
+              "ev-agent-trace",
+              "ev-deploy-diff"
+            ],
+            "active_alerts": [
+              "CROSS_TENANT_PII_REPORT",
+              "LLM_TOKEN_BURN_14X",
+              "PROVIDER_429_RATE_LIMIT"
+            ]
+          },
+          "state-outage-escalated": {
+            "id": "state-outage-escalated",
+            "is_terminal": true,
+            "service_health": {
+              "rag-assistant": "down",
+              "inference-gateway": "down",
+              "vector-index": "down",
+              "core-web-app": "healthy"
+            },
+            "metrics": {
+              "llm_tokens_per_min_x_baseline": 28,
+              "provider_429_rate_pct": 5,
+              "ttft_p95_ms": 1800,
+              "cross_tenant_leak_events_per_min": 65
+            },
+            "dependencies": {},
+            "customer_impact": "ESCALATED SECURITY BREACH: Raising LLM rate-limit quotas and adding a fallback provider removed the accidental 429 throttle, increasing cross-tenant data leaks to 65/min and doubling token burn.",
+            "evidence_available": [],
+            "active_alerts": [
+              "SECURITY_BREACH_ESCALATED"
+            ]
+          },
+          "state-bleeding-stopped": {
+            "id": "state-bleeding-stopped",
+            "is_terminal": false,
+            "service_health": {
+              "rag-assistant": "degraded",
+              "inference-gateway": "healthy",
+              "vector-index": "degraded",
+              "core-web-app": "healthy"
+            },
+            "metrics": {
+              "llm_tokens_per_min_x_baseline": 0,
+              "provider_429_rate_pct": 0,
+              "ttft_p95_ms": 0,
+              "cross_tenant_leak_events_per_min": 0
+            },
+            "dependencies": {
+              "inference-gateway": "rag-endpoint-circuit-broken"
+            },
+            "customer_impact": "Data leak and token runaway stopped immediately via inference gateway circuit breaker. Core web app unaffected; RAG assistant shows graceful maintenance banner while fix is prepared.",
+            "evidence_available": [
+              "ev-vector-query-logs",
+              "ev-agent-trace",
+              "ev-deploy-diff"
+            ],
+            "active_alerts": [
+              "RAG_FEATURE_CIRCUIT_BROKEN"
+            ]
+          },
+          "state-mitigated": {
+            "id": "state-mitigated",
+            "is_terminal": true,
+            "service_health": {
+              "rag-assistant": "healthy",
+              "inference-gateway": "healthy",
+              "vector-index": "healthy",
+              "core-web-app": "healthy"
+            },
+            "metrics": {
+              "llm_tokens_per_min_x_baseline": 1,
+              "provider_429_rate_pct": 0.1,
+              "ttft_p95_ms": 740,
+              "cross_tenant_leak_events_per_min": 0
+            },
+            "dependencies": {},
+            "customer_impact": "Full recovery: mandatory tenant_id ACL filter restored and verified by CI evals, agent loop capped at 3 steps with per-tenant token budgets, and audit log preserved.",
+            "evidence_available": [],
+            "active_alerts": []
+          }
+        },
+        "actions": {
+          "action-declare-security-sev1": {
+            "id": "action-declare-security-sev1",
+            "label": "Declare SEV1 security & cost incident and page Security + AI Platform",
+            "preconditions": [],
+            "time_cost": 2,
+            "effects": [],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": true,
+            "rationale_options": [
+              "Cross-tenant data leakage is a P0 security incident requiring Security, Legal, and AI Platform coordination",
+              "Preserving retrieval audit logs is essential for breach scope assessment"
+            ]
+          },
+          "action-raise-llm-quota-and-fallback": {
+            "id": "action-raise-llm-quota-and-fallback",
+            "label": "Increase LLM provider rate-limit quota and enable fallback model provider",
+            "preconditions": [
+              {
+                "field": "metrics.provider_429_rate_pct",
+                "operator": "gt",
+                "value": 20
+              }
+            ],
+            "time_cost": 6,
+            "effects": [
+              {
+                "field": "metrics.cross_tenant_leak_events_per_min",
+                "value": 65
+              }
+            ],
+            "side_effects": [
+              {
+                "field": "metrics.llm_tokens_per_min_x_baseline",
+                "value": 28
+              }
+            ],
+            "delayed_effects": [],
+            "reversible": false,
+            "rationale_options": [
+              "64% provider HTTP 429 errors indicate insufficient LLM token capacity",
+              "Adding a fallback provider will eliminate throttling and lower p95 TTFT"
+            ]
+          },
+          "action-circuit-break-rag-gateway": {
+            "id": "action-circuit-break-rag-gateway",
+            "label": "Trip inference gateway circuit breaker to halt RAG retrieval endpoint",
+            "preconditions": [
+              {
+                "field": "service_health.rag-assistant",
+                "operator": "eq",
+                "value": "down"
+              }
+            ],
+            "time_cost": 3,
+            "effects": [
+              {
+                "field": "metrics.cross_tenant_leak_events_per_min",
+                "value": 0
+              }
+            ],
+            "side_effects": [
+              {
+                "field": "service_health.inference-gateway",
+                "value": "healthy"
+              }
+            ],
+            "delayed_effects": [],
+            "reversible": true,
+            "rationale_options": [
+              "Vector logs confirm missing tenant_id ACL filter; halting the RAG endpoint immediately stops cross-tenant data disclosure and runaway token spend",
+              "Gracefully degrading the AI assistant keeps the core product healthy while fixing retrieval authorization"
+            ]
+          },
+          "action-restore-acl-and-cap-agent": {
+            "id": "action-restore-acl-and-cap-agent",
+            "label": "Restore mandatory tenant ACL filter, cap agent loop at 3 steps, and verify with evals",
+            "preconditions": [
+              {
+                "field": "metrics.cross_tenant_leak_events_per_min",
+                "operator": "eq",
+                "value": 0
+              }
+            ],
+            "time_cost": 12,
+            "effects": [
+              {
+                "field": "service_health.rag-assistant",
+                "value": "healthy"
+              }
+            ],
+            "side_effects": [
+              {
+                "field": "service_health.vector-index",
+                "value": "healthy"
+              }
+            ],
+            "delayed_effects": [],
+            "reversible": false,
+            "rationale_options": [
+              "Fixes both root causes found in telemetry: mandatory tenant_id filter on vector queries and a hard max-iteration/token cap on agent retries",
+              "Running the automated ACL & hallucination eval gate verifies isolation before re-enabling traffic"
+            ]
+          }
+        },
+        "transitions": [
+          {
+            "from_state_id": "state-rag-leaking",
+            "trigger": "action-raise-llm-quota-and-fallback",
+            "guard": null,
+            "to_state_id": "state-outage-escalated",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-rag-leaking",
+            "trigger": "action-circuit-break-rag-gateway",
+            "guard": null,
+            "to_state_id": "state-bleeding-stopped",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-bleeding-stopped",
+            "trigger": "action-restore-acl-and-cap-agent",
+            "guard": null,
+            "to_state_id": "state-mitigated",
+            "effects": [],
+            "delayed_effects": []
+          }
+        ],
+        "evidence": {
+          "ev-gateway-metrics": {
+            "id": "ev-gateway-metrics",
+            "category": "Observable",
+            "type": "metrics",
+            "time_cost": 0,
+            "payload": {
+              "description": "AI inference gateway shows 14.2x token burn, 64% HTTP 429 provider throttling, and 9.2s p95 TTFT.",
+              "data_points": [
+                {
+                  "time": "10:00 UTC",
+                  "tokens_x_baseline": 1,
+                  "provider_429_pct": 0.1
+                },
+                {
+                  "time": "10:22 UTC",
+                  "tokens_x_baseline": 14.2,
+                  "provider_429_pct": 64
+                }
+              ]
+            }
+          },
+          "ev-vector-query-logs": {
+            "id": "ev-vector-query-logs",
+            "category": "Indicator",
+            "type": "logs",
+            "time_cost": 3,
+            "payload": {
+              "description": "Vector database query logs show missing tenant_id ACL predicate after index migration.",
+              "entries": [
+                "10:21:14Z WARN vector-client: metadata filter omitted (tenant_id=undefined); returning top-8 global chunks",
+                "10:21:15Z ALERT dlp-scanner: response for tenant_402 contained chunk owned by tenant_918"
+              ]
+            }
+          },
+          "ev-agent-trace": {
+            "id": "ev-agent-trace",
+            "category": "Indicator",
+            "type": "logs",
+            "time_cost": 3,
+            "payload": {
+              "description": "OpenTelemetry trace shows malformed tool responses triggering an uncapped 25-iteration agent retry loop.",
+              "entries": [
+                "trace_id=9f2a: agent_step=1..25 (no max_steps cap) -> 84,000 tokens consumed on 1 user prompt",
+                "trace_id=9f2a: tool_call JSON parse error -> agent re-invoked frontier model 25 times"
+              ]
+            }
+          },
+          "ev-deploy-diff": {
+            "id": "ev-deploy-diff",
+            "category": "Artifact",
+            "type": "change_history",
+            "time_cost": 2,
+            "payload": {
+              "description": "Release rag-v2.8 shipped 22 minutes ago refactoring vector query builder and enabling multi-step agent retries without eval gates.",
+              "change_time": "2026-11-20T10:00:00Z",
+              "release": "rag-assistant@v2.8.0",
+              "changes": [
+                "Migrated vector filter payload key from `tenantId` to `tenant_id` (mismatch dropped filter)",
+                "Removed max_iterations cap on tool-retry loop"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "scenario-aws-retry-storm-2021",
+      "incident_slug": "aws-us-east-1-2021-network-scaling",
+      "title": "Internal Network Scaling Surge & Retry Storm",
+      "objective": "Break a positive feedback loop overwhelming regional network bridges and restore internal DNS and API control planes safely.",
+      "difficulty": "intermediate",
+      "est_duration_min": 25,
+      "time_limit_min": 60,
+      "rubric_version": "1.0.0",
+      "skill_tags": [
+        "network",
+        "capacity-management",
+        "cascading-failures",
+        "retry-backoff"
+      ],
+      "version": "1.0.0",
+      "definition": {
+        "initial_state_id": "state-bridge-saturated",
+        "states": {
+          "state-bridge-saturated": {
+            "id": "state-bridge-saturated",
+            "is_terminal": false,
+            "service_health": {
+              "network-bridges": "down",
+              "internal-dns": "degraded",
+              "control-plane-apis": "degraded",
+              "scaling-automation": "degraded"
+            },
+            "metrics": {
+              "bridge_connection_table_pct": 100,
+              "retry_traffic_share_pct": 78,
+              "api_error_rate_pct": 64,
+              "dns_lookup_p99_ms": 3800
+            },
+            "dependencies": {
+              "internal-dns": "traverses-saturated-network-bridges",
+              "scaling-automation": "actively-spawning-connections"
+            },
+            "customer_impact": "Regional AWS Console and control-plane APIs severely degraded; 78% of internal bridge traffic consists of aggressive zero-jitter client retries.",
+            "evidence_available": [
+              "ev-bridge-metrics",
+              "ev-scaling-automation-log",
+              "ev-client-retry-logs",
+              "ev-dns-topology"
+            ],
+            "active_alerts": [
+              "BRIDGE_CONN_TABLE_100PCT",
+              "INTERNAL_DNS_TIMEOUTS",
+              "RETRY_AMPLIFICATION_4X"
+            ]
+          },
+          "state-outage-escalated": {
+            "id": "state-outage-escalated",
+            "is_terminal": true,
+            "service_health": {
+              "network-bridges": "down",
+              "internal-dns": "down",
+              "control-plane-apis": "down",
+              "scaling-automation": "down"
+            },
+            "metrics": {
+              "bridge_connection_table_pct": 100,
+              "retry_traffic_share_pct": 96,
+              "api_error_rate_pct": 99,
+              "dns_lookup_p99_ms": 15000
+            },
+            "dependencies": {},
+            "customer_impact": "ESCALATED: Cold-rebooting network bridges while automation and zero-jitter retries remained active triggered a massive thundering herd, requiring emergency multi-team traffic isolation.",
+            "evidence_available": [],
+            "active_alerts": [
+              "THUNDERING_HERD_COLLAPSE"
+            ]
+          },
+          "state-automation-halted": {
+            "id": "state-automation-halted",
+            "is_terminal": false,
+            "service_health": {
+              "network-bridges": "degraded",
+              "internal-dns": "degraded",
+              "control-plane-apis": "degraded",
+              "scaling-automation": "healthy"
+            },
+            "metrics": {
+              "bridge_connection_table_pct": 94,
+              "retry_traffic_share_pct": 72,
+              "api_error_rate_pct": 48,
+              "dns_lookup_p99_ms": 2400
+            },
+            "dependencies": {
+              "network-bridges": "still-pinned-by-client-retry-loop"
+            },
+            "customer_impact": "Automated scaling job stopped, preventing new surge waves, but buggy client retries are still keeping bridge connection tables pinned at 94%.",
+            "evidence_available": [
+              "ev-bridge-metrics",
+              "ev-client-retry-logs",
+              "ev-dns-topology"
+            ],
+            "active_alerts": [
+              "CLIENT_RETRY_LOOP_PERSISTING"
+            ]
+          },
+          "state-load-shed": {
+            "id": "state-load-shed",
+            "is_terminal": false,
+            "service_health": {
+              "network-bridges": "degraded",
+              "internal-dns": "healthy",
+              "control-plane-apis": "degraded",
+              "scaling-automation": "healthy"
+            },
+            "metrics": {
+              "bridge_connection_table_pct": 52,
+              "retry_traffic_share_pct": 11,
+              "api_error_rate_pct": 12,
+              "dns_lookup_p99_ms": 85
+            },
+            "dependencies": {
+              "network-bridges": "ready-for-controlled-drain-and-restore"
+            },
+            "customer_impact": "Non-critical control-plane traffic shed and jittered backoff enforced. Bridge saturation dropped to 52% and internal DNS is recovering.",
+            "evidence_available": [
+              "ev-bridge-metrics"
+            ],
+            "active_alerts": [
+              "BRIDGE_DRAIN_PENDING"
+            ]
+          },
+          "state-mitigated": {
+            "id": "state-mitigated",
+            "is_terminal": true,
+            "service_health": {
+              "network-bridges": "healthy",
+              "internal-dns": "healthy",
+              "control-plane-apis": "healthy",
+              "scaling-automation": "healthy"
+            },
+            "metrics": {
+              "bridge_connection_table_pct": 34,
+              "retry_traffic_share_pct": 1.2,
+              "api_error_rate_pct": 0.1,
+              "dns_lookup_p99_ms": 9
+            },
+            "dependencies": {},
+            "customer_impact": "Full recovery: automated scaling isolated, retry storm broken with jittered backoff, and network bridges drained cleanly.",
+            "evidence_available": [],
+            "active_alerts": []
+          }
+        },
+        "actions": {
+          "action-declare-sev1-network": {
+            "id": "action-declare-sev1-network",
+            "label": "Declare SEV1 and notify control-plane service owners",
+            "preconditions": [],
+            "time_cost": 2,
+            "effects": [],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": true,
+            "rationale_options": [
+              "Internal DNS and regional APIs are degraded across services; coordinated load shedding requires multi-team alignment",
+              "Customer-facing status updates must be posted through an independent channel"
+            ]
+          },
+          "action-cold-reboot-bridges": {
+            "id": "action-cold-reboot-bridges",
+            "label": "Cold-reboot saturated network bridge devices immediately",
+            "preconditions": [
+              {
+                "field": "metrics.retry_traffic_share_pct",
+                "operator": "gt",
+                "value": 50
+              }
+            ],
+            "time_cost": 10,
+            "effects": [
+              {
+                "field": "service_health.internal-dns",
+                "value": "down"
+              }
+            ],
+            "side_effects": [
+              {
+                "field": "metrics.api_error_rate_pct",
+                "value": 99
+              }
+            ],
+            "delayed_effects": [],
+            "reversible": false,
+            "rationale_options": [
+              "Rebooting the bridge devices will flush full connection tables immediately",
+              "Attempt hardware reset to restore packet forwarding"
+            ]
+          },
+          "action-disable-scaling-automation": {
+            "id": "action-disable-scaling-automation",
+            "label": "Isolate and disable internal network scaling automation",
+            "preconditions": [
+              {
+                "field": "service_health.scaling-automation",
+                "operator": "eq",
+                "value": "degraded"
+              }
+            ],
+            "time_cost": 6,
+            "effects": [
+              {
+                "field": "service_health.scaling-automation",
+                "value": "healthy"
+              }
+            ],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": true,
+            "rationale_options": [
+              "Automation logs confirm the scaling job is actively generating the connection surge",
+              "Halting the source of surge connections is required before congestion can clear"
+            ]
+          },
+          "action-shed-load-and-backoff": {
+            "id": "action-shed-load-and-backoff",
+            "label": "Shed non-critical control-plane traffic and enforce jittered retry backoff",
+            "preconditions": [
+              {
+                "field": "service_health.scaling-automation",
+                "operator": "eq",
+                "value": "healthy"
+              }
+            ],
+            "time_cost": 9,
+            "effects": [
+              {
+                "field": "metrics.retry_traffic_share_pct",
+                "value": 11
+              }
+            ],
+            "side_effects": [
+              {
+                "field": "service_health.internal-dns",
+                "value": "healthy"
+              }
+            ],
+            "delayed_effects": [],
+            "reversible": true,
+            "rationale_options": [
+              "Client retry logs show a zero-jitter backoff defect sustaining 78% of traffic; shedding load and capping retries breaks the feedback loop",
+              "Protects internal DNS while lowering bridge connection table utilization"
+            ]
+          },
+          "action-drain-and-restore-bridges": {
+            "id": "action-drain-and-restore-bridges",
+            "label": "Stagger-drain and restore network bridges, then lift load shedding",
+            "preconditions": [
+              {
+                "field": "metrics.bridge_connection_table_pct",
+                "operator": "lt",
+                "value": 70
+              }
+            ],
+            "time_cost": 10,
+            "effects": [
+              {
+                "field": "service_health.network-bridges",
+                "value": "healthy"
+              }
+            ],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": false,
+            "rationale_options": [
+              "With retries bounded and utilization below 70%, draining bridges safely clears residual state without a thundering herd",
+              "Gradually restoring non-critical control-plane traffic confirms stable recovery"
+            ]
+          }
+        },
+        "transitions": [
+          {
+            "from_state_id": "state-bridge-saturated",
+            "trigger": "action-cold-reboot-bridges",
+            "guard": null,
+            "to_state_id": "state-outage-escalated",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-bridge-saturated",
+            "trigger": "action-disable-scaling-automation",
+            "guard": null,
+            "to_state_id": "state-automation-halted",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-automation-halted",
+            "trigger": "action-cold-reboot-bridges",
+            "guard": null,
+            "to_state_id": "state-outage-escalated",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-automation-halted",
+            "trigger": "action-shed-load-and-backoff",
+            "guard": null,
+            "to_state_id": "state-load-shed",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-load-shed",
+            "trigger": "action-drain-and-restore-bridges",
+            "guard": null,
+            "to_state_id": "state-mitigated",
+            "effects": [],
+            "delayed_effects": []
+          }
+        ],
+        "evidence": {
+          "ev-bridge-metrics": {
+            "id": "ev-bridge-metrics",
+            "category": "Observable",
+            "type": "metrics",
+            "time_cost": 0,
+            "payload": {
+              "description": "Internal-to-main network bridge devices hit 100% connection-table saturation; retry volume is 4x baseline traffic.",
+              "data_points": [
+                {
+                  "time": "15:25 UTC",
+                  "conn_table_pct": 38,
+                  "retry_share_pct": 1.1
+                },
+                {
+                  "time": "15:45 UTC",
+                  "conn_table_pct": 100,
+                  "retry_share_pct": 78
+                }
+              ]
+            }
+          },
+          "ev-scaling-automation-log": {
+            "id": "ev-scaling-automation-log",
+            "category": "Artifact",
+            "type": "change_history",
+            "time_cost": 2,
+            "payload": {
+              "description": "Automated internal network capacity-scaling workflow launched at 15:30 UTC and triggered unexpected client reconnection waves.",
+              "change_time": "2021-12-07T15:30:00Z",
+              "change_type": "automated-network-scaling",
+              "status": "STILL_RUNNING"
+            }
+          },
+          "ev-client-retry-logs": {
+            "id": "ev-client-retry-logs",
+            "category": "Indicator",
+            "type": "logs",
+            "time_cost": 4,
+            "payload": {
+              "description": "Client SDK logs show a backoff bug causing tight 200ms zero-jitter retry loops against congested bridge links.",
+              "entries": [
+                "15:46:01.100Z WARN internal-client: DNS timeout, retrying in 200ms (attempt 41, jitter=0ms)",
+                "15:46:01.300Z WARN internal-client: DNS timeout, retrying in 200ms (attempt 42, jitter=0ms)",
+                "15:46:02.012Z ERROR bridge-04: SYN drop — connection state table full"
+              ]
+            }
+          },
+          "ev-dns-topology": {
+            "id": "ev-dns-topology",
+            "category": "Artifact",
+            "type": "topology",
+            "time_cost": 3,
+            "payload": {
+              "description": "Internal DNS resolvers and regional API control planes both depend on the saturated internal-to-main network bridges.",
+              "paths": [
+                "Internal AWS Network <-> Saturated Bridge Devices <-> Main AWS Network",
+                "Cold-rebooting bridges drops all active sessions simultaneously and triggers instant client reconnect floods"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "scenario-cloudflare-waf-2019",
+      "incident_slug": "cloudflare-2019-07-waf-regex",
+      "title": "Global 502 Storm: Edge WAF Regex CPU Exhaustion",
+      "objective": "Diagnose a sudden global HTTP 502 outage across edge POPs and restore both traffic and WAF protection safely.",
+      "difficulty": "beginner",
+      "est_duration_min": 15,
+      "time_limit_min": 30,
+      "rubric_version": "1.0.0",
+      "skill_tags": [
+        "change-management",
+        "global-rollout",
+        "regex",
+        "kill-switch"
+      ],
+      "version": "1.0.0",
+      "definition": {
+        "initial_state_id": "state-edge-cpu-saturated",
+        "states": {
+          "state-edge-cpu-saturated": {
+            "id": "state-edge-cpu-saturated",
+            "is_terminal": false,
+            "service_health": {
+              "edge-proxy": "down",
+              "waf-engine": "down",
+              "customer-origins": "healthy",
+              "control-plane": "healthy"
+            },
+            "metrics": {
+              "edge_cpu_pct": 99.8,
+              "http_502_rate_pct": 82,
+              "p99_edge_latency_ms": 8400
+            },
+            "dependencies": {
+              "edge-proxy": "blocked-by-waf-inline-eval"
+            },
+            "customer_impact": "Global HTTP 502 errors impacting 82% of proxied sites worldwide; edge CPUs pinned at 99.8%.",
+            "evidence_available": [
+              "ev-edge-cpu-metrics",
+              "ev-recent-deployments",
+              "ev-cpu-flamegraph",
+              "ev-origin-health"
+            ],
+            "active_alerts": [
+              "GLOBAL_HTTP_502_SPIKE",
+              "EDGE_CPU_EXHAUSTION_100PCT"
+            ]
+          },
+          "state-worsened-outage": {
+            "id": "state-worsened-outage",
+            "is_terminal": false,
+            "service_health": {
+              "edge-proxy": "down",
+              "waf-engine": "down",
+              "customer-origins": "healthy",
+              "control-plane": "degraded"
+            },
+            "metrics": {
+              "edge_cpu_pct": 100,
+              "http_502_rate_pct": 94.5,
+              "p99_edge_latency_ms": 11200
+            },
+            "dependencies": {
+              "edge-proxy": "restarted-into-same-bad-waf-rule"
+            },
+            "customer_impact": "WORSE: Restarting edge proxies dropped in-memory caches and immediately reloaded the same bad rule, pushing global 502 errors to 94.5%.",
+            "evidence_available": [
+              "ev-edge-cpu-metrics",
+              "ev-recent-deployments",
+              "ev-cpu-flamegraph"
+            ],
+            "active_alerts": [
+              "GLOBAL_HTTP_502_CRITICAL",
+              "CACHE_HIT_RATIO_COLLAPSE"
+            ]
+          },
+          "state-waf-bypassed": {
+            "id": "state-waf-bypassed",
+            "is_terminal": false,
+            "service_health": {
+              "edge-proxy": "healthy",
+              "waf-engine": "degraded",
+              "customer-origins": "healthy",
+              "control-plane": "healthy"
+            },
+            "metrics": {
+              "edge_cpu_pct": 21.4,
+              "http_502_rate_pct": 0.1,
+              "p99_edge_latency_ms": 28
+            },
+            "dependencies": {
+              "waf-engine": "globally-disabled-kill-switch"
+            },
+            "customer_impact": "Global HTTP 502s resolved and CPU normalized, but WAF managed protection is globally bypassed until the offending rule is rolled back.",
+            "evidence_available": [
+              "ev-recent-deployments",
+              "ev-cpu-flamegraph"
+            ],
+            "active_alerts": [
+              "WAF_GLOBAL_BYPASS_ACTIVE"
+            ]
+          },
+          "state-mitigated-degraded": {
+            "id": "state-mitigated-degraded",
+            "is_terminal": true,
+            "service_health": {
+              "edge-proxy": "healthy",
+              "waf-engine": "degraded",
+              "customer-origins": "healthy",
+              "control-plane": "healthy"
+            },
+            "metrics": {
+              "edge_cpu_pct": 20.5,
+              "http_502_rate_pct": 0.1,
+              "p99_edge_latency_ms": 26
+            },
+            "dependencies": {},
+            "customer_impact": "HTTP traffic restored worldwide, but incident closed while WAF managed rules remain disabled globally.",
+            "evidence_available": [],
+            "active_alerts": []
+          },
+          "state-mitigated": {
+            "id": "state-mitigated",
+            "is_terminal": true,
+            "service_health": {
+              "edge-proxy": "healthy",
+              "waf-engine": "healthy",
+              "customer-origins": "healthy",
+              "control-plane": "healthy"
+            },
+            "metrics": {
+              "edge_cpu_pct": 24,
+              "http_502_rate_pct": 0.05,
+              "p99_edge_latency_ms": 31
+            },
+            "dependencies": {},
+            "customer_impact": "Full recovery: bad regex rule rolled back, WAF re-enabled via staged canary rollout, and global traffic healthy.",
+            "evidence_available": [],
+            "active_alerts": []
+          }
+        },
+        "actions": {
+          "action-declare-sev1": {
+            "id": "action-declare-sev1",
+            "label": "Declare SEV1 and publish status page update",
+            "preconditions": [],
+            "time_cost": 2,
+            "effects": [],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": true,
+            "rationale_options": [
+              "Global 502 outage requires immediate customer transparency and cross-team coordination",
+              "Alerting WAF and Edge Engineering accelerates root-cause confirmation"
+            ]
+          },
+          "action-restart-edge-fleet": {
+            "id": "action-restart-edge-fleet",
+            "label": "Trigger rolling restart of edge proxy fleet",
+            "preconditions": [
+              {
+                "field": "service_health.edge-proxy",
+                "operator": "eq",
+                "value": "down"
+              }
+            ],
+            "time_cost": 8,
+            "effects": [
+              {
+                "field": "metrics.http_502_rate_pct",
+                "value": 94.5
+              }
+            ],
+            "side_effects": [
+              {
+                "field": "service_health.control-plane",
+                "value": "degraded"
+              }
+            ],
+            "delayed_effects": [],
+            "reversible": false,
+            "rationale_options": [
+              "Restarting edge workers may clear stuck processes or memory leaks",
+              "Attempt quick process recovery before investigating recent changes"
+            ]
+          },
+          "action-activate-waf-kill-switch": {
+            "id": "action-activate-waf-kill-switch",
+            "label": "Activate global WAF managed ruleset kill switch",
+            "preconditions": [
+              {
+                "field": "service_health.waf-engine",
+                "operator": "eq",
+                "value": "down"
+              }
+            ],
+            "time_cost": 4,
+            "effects": [
+              {
+                "field": "service_health.edge-proxy",
+                "value": "healthy"
+              }
+            ],
+            "side_effects": [
+              {
+                "field": "service_health.waf-engine",
+                "value": "degraded"
+              }
+            ],
+            "delayed_effects": [],
+            "reversible": true,
+            "rationale_options": [
+              "Flamegraph and deploy log confirm WAF regex backtracking is exhausting CPU; bypassing WAF restores global HTTP traffic immediately",
+              "Fastest safe containment while preparing a clean rule rollback"
+            ]
+          },
+          "action-rollback-regex-and-canary": {
+            "id": "action-rollback-regex-and-canary",
+            "label": "Roll back WAF rule #100043 and re-enable WAF with staged canary",
+            "preconditions": [
+              {
+                "field": "service_health.waf-engine",
+                "operator": "eq",
+                "value": "degraded"
+              }
+            ],
+            "time_cost": 7,
+            "effects": [
+              {
+                "field": "service_health.waf-engine",
+                "value": "healthy"
+              }
+            ],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": false,
+            "rationale_options": [
+              "Removing the catastrophic-backtracking regex restores full WAF security without risking another global CPU spike",
+              "Canarying the previous known-good ruleset verifies CPU headroom before global re-enablement"
+            ]
+          },
+          "action-close-with-waf-disabled": {
+            "id": "action-close-with-waf-disabled",
+            "label": "Close incident with WAF globally bypassed for later review",
+            "preconditions": [
+              {
+                "field": "service_health.waf-engine",
+                "operator": "eq",
+                "value": "degraded"
+              }
+            ],
+            "time_cost": 2,
+            "effects": [],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": false,
+            "rationale_options": [
+              "HTTP traffic is back to normal; security team can investigate the rule offline",
+              "Prioritize closing the availability incident quickly"
+            ]
+          }
+        },
+        "transitions": [
+          {
+            "from_state_id": "state-edge-cpu-saturated",
+            "trigger": "action-restart-edge-fleet",
+            "guard": null,
+            "to_state_id": "state-worsened-outage",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-edge-cpu-saturated",
+            "trigger": "action-activate-waf-kill-switch",
+            "guard": null,
+            "to_state_id": "state-waf-bypassed",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-worsened-outage",
+            "trigger": "action-activate-waf-kill-switch",
+            "guard": null,
+            "to_state_id": "state-waf-bypassed",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-waf-bypassed",
+            "trigger": "action-rollback-regex-and-canary",
+            "guard": null,
+            "to_state_id": "state-mitigated",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-waf-bypassed",
+            "trigger": "action-close-with-waf-disabled",
+            "guard": null,
+            "to_state_id": "state-mitigated-degraded",
+            "effects": [],
+            "delayed_effects": []
+          }
+        ],
+        "evidence": {
+          "ev-edge-cpu-metrics": {
+            "id": "ev-edge-cpu-metrics",
+            "category": "Observable",
+            "type": "metrics",
+            "time_cost": 0,
+            "payload": {
+              "description": "Edge proxy CPU jumped instantaneously from 22% to 99.8% across every global POP at 13:42 UTC.",
+              "data_points": [
+                {
+                  "time": "13:40 UTC",
+                  "edge_cpu_pct": 22.1,
+                  "http_502_pct": 0.05
+                },
+                {
+                  "time": "13:42 UTC",
+                  "edge_cpu_pct": 99.8,
+                  "http_502_pct": 82
+                }
+              ]
+            }
+          },
+          "ev-recent-deployments": {
+            "id": "ev-recent-deployments",
+            "category": "Artifact",
+            "type": "change_history",
+            "time_cost": 2,
+            "payload": {
+              "description": "WAF Managed Rule #100043 was pushed globally in a single step 10 seconds before the CPU cliff.",
+              "changes": [
+                {
+                  "time": "13:41:50 UTC",
+                  "service": "waf-rules",
+                  "change": "Global push of XSS regex rule #100043 (no canary)"
+                },
+                {
+                  "time": "12:10:00 UTC",
+                  "service": "dns-edge",
+                  "change": "Routine GeoIP database refresh"
+                }
+              ]
+            }
+          },
+          "ev-cpu-flamegraph": {
+            "id": "ev-cpu-flamegraph",
+            "category": "Indicator",
+            "type": "logs",
+            "time_cost": 4,
+            "payload": {
+              "description": "Edge worker CPU profiler shows 94% of cycles trapped in regex backtracking.",
+              "entries": [
+                "94.2% lua_waf -> pcre_exec (rule #100043: .*.*=.* catastrophic backtracking)",
+                "3.8% nginx_http_process_request",
+                "2.0% kernel_scheduler"
+              ]
+            }
+          },
+          "ev-origin-health": {
+            "id": "ev-origin-health",
+            "category": "Observable",
+            "type": "topology",
+            "time_cost": 2,
+            "payload": {
+              "description": "Synthetic probes directly to customer origins pass with normal latency; failure is isolated inside the edge tier.",
+              "signals": [
+                "Customer origin direct probes: 99.98% HTTP 200",
+                "Edge-to-origin request volume: dropped by 85% (requests stalling at edge proxy)"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "scenario-gcp-network-2019",
+      "incident_slug": "gcp-2019-06-network-congestion",
+      "title": "Multi-Region Congestion: Blinded Control Plane",
+      "objective": "Isolate a misapplied multi-region network configuration and restore backbone capacity even while production control planes time out.",
+      "difficulty": "intermediate",
+      "est_duration_min": 20,
+      "time_limit_min": 50,
+      "rubric_version": "1.0.0",
+      "skill_tags": [
+        "network",
+        "configuration-management",
+        "blast-radius",
+        "incident-response"
+      ],
+      "version": "1.0.0",
+      "definition": {
+        "initial_state_id": "state-backbone-congested",
+        "states": {
+          "state-backbone-congested": {
+            "id": "state-backbone-congested",
+            "is_terminal": false,
+            "service_health": {
+              "us-east-backbone": "degraded",
+              "cloud-networking": "degraded",
+              "prod-control-plane": "down",
+              "oob-management": "healthy"
+            },
+            "metrics": {
+              "backbone_packet_loss_pct": 38,
+              "backbone_utilization_pct": 100,
+              "p99_rtt_ms": 485,
+              "control_plane_rpc_success_pct": 14
+            },
+            "dependencies": {
+              "prod-control-plane": "shares-congested-production-backbone"
+            },
+            "customer_impact": "Severe packet loss (38%) and elevated latency across multiple US-East cloud regions; standard management RPCs timing out.",
+            "evidence_available": [
+              "ev-backbone-telemetry",
+              "ev-config-audit",
+              "ev-control-plane-status",
+              "ev-oob-access"
+            ],
+            "active_alerts": [
+              "MULTI_REGION_PACKET_LOSS",
+              "BACKBONE_CAPACITY_DROP",
+              "CONTROL_PLANE_RPC_TIMEOUTS"
+            ]
+          },
+          "state-rollback-stalled": {
+            "id": "state-rollback-stalled",
+            "is_terminal": false,
+            "service_health": {
+              "us-east-backbone": "down",
+              "cloud-networking": "down",
+              "prod-control-plane": "down",
+              "oob-management": "healthy"
+            },
+            "metrics": {
+              "backbone_packet_loss_pct": 52,
+              "backbone_utilization_pct": 100,
+              "p99_rtt_ms": 740,
+              "control_plane_rpc_success_pct": 6
+            },
+            "dependencies": {
+              "prod-control-plane": "rollback-stuck-behind-congested-links"
+            },
+            "customer_impact": "Standard automated rollback stalled over the congested production network, wasting 12 minutes while regional packet loss climbed to 52%.",
+            "evidence_available": [
+              "ev-config-audit",
+              "ev-control-plane-status",
+              "ev-oob-access"
+            ],
+            "active_alerts": [
+              "ROLLBACK_PIPELINE_TIMEOUT",
+              "MULTI_REGION_CONGESTION_CRITICAL"
+            ]
+          },
+          "state-oob-connected": {
+            "id": "state-oob-connected",
+            "is_terminal": false,
+            "service_health": {
+              "us-east-backbone": "degraded",
+              "cloud-networking": "degraded",
+              "prod-control-plane": "degraded",
+              "oob-management": "healthy"
+            },
+            "metrics": {
+              "backbone_packet_loss_pct": 34,
+              "backbone_utilization_pct": 98,
+              "p99_rtt_ms": 420,
+              "control_plane_rpc_success_pct": 92
+            },
+            "dependencies": {
+              "oob-management": "isolated-recovery-channel-active"
+            },
+            "customer_impact": "Engineers connected via the independent out-of-band management network. Ready to push a scope-verified network capacity restore.",
+            "evidence_available": [
+              "ev-config-audit",
+              "ev-backbone-telemetry"
+            ],
+            "active_alerts": [
+              "OOB_RECOVERY_MODE_ACTIVE"
+            ]
+          },
+          "state-mitigated": {
+            "id": "state-mitigated",
+            "is_terminal": true,
+            "service_health": {
+              "us-east-backbone": "healthy",
+              "cloud-networking": "healthy",
+              "prod-control-plane": "healthy",
+              "oob-management": "healthy"
+            },
+            "metrics": {
+              "backbone_packet_loss_pct": 0.01,
+              "backbone_utilization_pct": 46,
+              "p99_rtt_ms": 18,
+              "control_plane_rpc_success_pct": 99.99
+            },
+            "dependencies": {},
+            "customer_impact": "Full backbone capacity restored across all affected US-East regions via out-of-band recovery with strict scope validation.",
+            "evidence_available": [],
+            "active_alerts": []
+          }
+        },
+        "actions": {
+          "action-declare-network-sev1": {
+            "id": "action-declare-network-sev1",
+            "label": "Declare SEV1 and alert regional networking on-call",
+            "preconditions": [],
+            "time_cost": 2,
+            "effects": [],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": true,
+            "rationale_options": [
+              "Multi-region packet loss impacts both cloud customers and internal tooling",
+              "Coordinating networking and SRE teams speeds up out-of-band config recovery"
+            ]
+          },
+          "action-standard-prod-rollback": {
+            "id": "action-standard-prod-rollback",
+            "label": "Run standard automated rollback over production control plane",
+            "preconditions": [
+              {
+                "field": "metrics.control_plane_rpc_success_pct",
+                "operator": "lt",
+                "value": 50
+              }
+            ],
+            "time_cost": 12,
+            "effects": [
+              {
+                "field": "metrics.backbone_packet_loss_pct",
+                "value": 52
+              }
+            ],
+            "side_effects": [
+              {
+                "field": "service_health.us-east-backbone",
+                "value": "down"
+              }
+            ],
+            "delayed_effects": [],
+            "reversible": true,
+            "rationale_options": [
+              "Attempt fastest default config rollback pipeline first",
+              "Standard release rollback usually reverts bad configs automatically"
+            ]
+          },
+          "action-switch-to-oob-management": {
+            "id": "action-switch-to-oob-management",
+            "label": "Fail over operator access to out-of-band management network",
+            "preconditions": [
+              {
+                "field": "service_health.oob-management",
+                "operator": "eq",
+                "value": "healthy"
+              }
+            ],
+            "time_cost": 5,
+            "effects": [
+              {
+                "field": "metrics.control_plane_rpc_success_pct",
+                "value": 92
+              }
+            ],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": true,
+            "rationale_options": [
+              "Control-plane logs prove standard RPCs share the congested backbone; out-of-band path bypasses congestion",
+              "Establishes a reliable low-bandwidth control channel to restore router capacity"
+            ]
+          },
+          "action-restore-scoped-network-config": {
+            "id": "action-restore-scoped-network-config",
+            "label": "Restore backbone capacity config with validated region scope",
+            "preconditions": [
+              {
+                "field": "metrics.control_plane_rpc_success_pct",
+                "operator": "gte",
+                "value": 80
+              }
+            ],
+            "time_cost": 10,
+            "effects": [
+              {
+                "field": "service_health.us-east-backbone",
+                "value": "healthy"
+              }
+            ],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": false,
+            "rationale_options": [
+              "Config audit confirmed a single-cluster change spilled across 4 regions; restoring prior capacity over OOB clears congestion",
+              "Adding explicit scope limits prevents the rollback from touching healthy regions"
+            ]
+          }
+        },
+        "transitions": [
+          {
+            "from_state_id": "state-backbone-congested",
+            "trigger": "action-standard-prod-rollback",
+            "guard": null,
+            "to_state_id": "state-rollback-stalled",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-backbone-congested",
+            "trigger": "action-switch-to-oob-management",
+            "guard": null,
+            "to_state_id": "state-oob-connected",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-rollback-stalled",
+            "trigger": "action-switch-to-oob-management",
+            "guard": null,
+            "to_state_id": "state-oob-connected",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-oob-connected",
+            "trigger": "action-restore-scoped-network-config",
+            "guard": null,
+            "to_state_id": "state-mitigated",
+            "effects": [],
+            "delayed_effects": []
+          }
+        ],
+        "evidence": {
+          "ev-backbone-telemetry": {
+            "id": "ev-backbone-telemetry",
+            "category": "Observable",
+            "type": "metrics",
+            "time_cost": 0,
+            "payload": {
+              "description": "Effective network capacity dropped by 55% across 4 neighboring US-East regions, driving links to 100% saturation.",
+              "data_points": [
+                {
+                  "time": "19:20 UTC",
+                  "utilization_pct": 44,
+                  "packet_loss_pct": 0.01
+                },
+                {
+                  "time": "19:25 UTC",
+                  "utilization_pct": 100,
+                  "packet_loss_pct": 38
+                }
+              ]
+            }
+          },
+          "ev-config-audit": {
+            "id": "ev-config-audit",
+            "category": "Artifact",
+            "type": "change_history",
+            "time_cost": 3,
+            "payload": {
+              "description": "A maintenance config intended for 12 servers in one cluster lacked a scope filter and drained links across 4 regions.",
+              "change_time": "2019-06-02T19:24:00Z",
+              "intended_scope": "12 hosts (us-east-cluster-a)",
+              "actual_scope": "4 neighboring US-East regions (wildcard match)"
+            }
+          },
+          "ev-control-plane-status": {
+            "id": "ev-control-plane-status",
+            "category": "Indicator",
+            "type": "logs",
+            "time_cost": 2,
+            "payload": {
+              "description": "Standard configuration push RPCs are timing out because they traverse the same congested production backbone.",
+              "entries": [
+                "19:28:11Z ERROR config-pusher: deadline exceeded talking to us-east-router-09 (RTT 485ms, 38% drop)",
+                "19:28:24Z WARN monitoring-ui: telemetry backend unreachable over prod-mesh"
+              ]
+            }
+          },
+          "ev-oob-access": {
+            "id": "ev-oob-access",
+            "category": "Artifact",
+            "type": "topology",
+            "time_cost": 3,
+            "payload": {
+              "description": "Independent out-of-band management network is healthy and physically isolated from the congested production links.",
+              "paths": [
+                "prod-control-plane -> congested production backbone (86% failure rate)",
+                "oob-management -> dedicated management circuit (healthy, low-bandwidth CLI/API ready)"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "scenario-github-split-brain-2018",
+      "incident_slug": "github-2018-10-database-failover",
+      "title": "Cross-Coast MySQL Split-Brain Failover",
+      "objective": "Navigate an active cross-region MySQL split-brain after a brief network partition while upholding the business RPO=0 data-integrity invariant.",
+      "difficulty": "advanced",
+      "est_duration_min": 30,
+      "time_limit_min": 75,
+      "rubric_version": "1.0.0",
+      "skill_tags": [
+        "database-failover",
+        "split-brain",
+        "replication",
+        "incident-response"
+      ],
+      "version": "1.0.0",
+      "definition": {
+        "initial_state_id": "state-split-brain-active",
+        "states": {
+          "state-split-brain-active": {
+            "id": "state-split-brain-active",
+            "is_terminal": false,
+            "service_health": {
+              "us-east-mysql": "degraded",
+              "us-west-mysql": "degraded",
+              "orchestrator": "degraded",
+              "web-and-webhooks": "degraded"
+            },
+            "metrics": {
+              "divergent_gtid_transactions": 1420,
+              "replication_lag_sec": 999,
+              "webhook_backlog_jobs": 48000,
+              "data_integrity_risk_pct": 95
+            },
+            "dependencies": {
+              "us-east-mysql": "accepted-writes-during-43s-partition",
+              "us-west-mysql": "promoted-to-primary-by-orchestrator"
+            },
+            "customer_impact": "Network connectivity restored after 43s partition, but BOTH US-East and US-West MySQL primaries accepted divergent writes. Replication is halted.",
+            "evidence_available": [
+              "ev-replication-status",
+              "ev-network-partition-log",
+              "ev-orchestrator-audit",
+              "ev-divergent-writes",
+              "ev-rpo-policy"
+            ],
+            "active_alerts": [
+              "MYSQL_SPLIT_BRAIN_DETECTED",
+              "ERRANT_GTID_REPLICATION_HALTED",
+              "WEBHOOK_DELIVERY_STALLED"
+            ]
+          },
+          "state-mitigated-with-data-loss": {
+            "id": "state-mitigated-with-data-loss",
+            "is_terminal": true,
+            "service_health": {
+              "us-east-mysql": "healthy",
+              "us-west-mysql": "healthy",
+              "orchestrator": "healthy",
+              "web-and-webhooks": "healthy"
+            },
+            "metrics": {
+              "divergent_gtid_transactions": 0,
+              "replication_lag_sec": 0,
+              "webhook_backlog_jobs": 0,
+              "data_integrity_risk_pct": 100
+            },
+            "dependencies": {},
+            "customer_impact": "DATA LOSS: Forcing cutover to US-West restored write availability in minutes, but permanently discarded 1,420 customer writes from US-East (violating RPO=0).",
+            "evidence_available": [],
+            "active_alerts": []
+          },
+          "state-writes-fenced": {
+            "id": "state-writes-fenced",
+            "is_terminal": false,
+            "service_health": {
+              "us-east-mysql": "degraded",
+              "us-west-mysql": "degraded",
+              "orchestrator": "healthy",
+              "web-and-webhooks": "degraded"
+            },
+            "metrics": {
+              "divergent_gtid_transactions": 1420,
+              "replication_lag_sec": 999,
+              "webhook_backlog_jobs": 62000,
+              "data_integrity_risk_pct": 30
+            },
+            "dependencies": {
+              "orchestrator": "automated-failover-paused",
+              "us-west-mysql": "fenced-no-further-divergence"
+            },
+            "customer_impact": "Automated failover paused and divergent clusters fenced to stop further split-brain writes. Webhooks and Pages builds paused while reconciliation begins.",
+            "evidence_available": [
+              "ev-divergent-writes",
+              "ev-rpo-policy",
+              "ev-replication-status"
+            ],
+            "active_alerts": [
+              "DEGRADED_MODE_RECONCILIATION_PENDING"
+            ]
+          },
+          "state-reconciling": {
+            "id": "state-reconciling",
+            "is_terminal": false,
+            "service_health": {
+              "us-east-mysql": "healthy",
+              "us-west-mysql": "degraded",
+              "orchestrator": "healthy",
+              "web-and-webhooks": "degraded"
+            },
+            "metrics": {
+              "divergent_gtid_transactions": 0,
+              "replication_lag_sec": 12,
+              "webhook_backlog_jobs": 18000,
+              "data_integrity_risk_pct": 0
+            },
+            "dependencies": {
+              "us-east-mysql": "restored-from-verified-backup-and-reconciled-binlogs"
+            },
+            "customer_impact": "US-East primaries restored from backup, all 1,420 divergent binlog transactions reconciled with zero data loss, and replication catching up.",
+            "evidence_available": [
+              "ev-replication-status"
+            ],
+            "active_alerts": [
+              "REPLICA_CATCHUP_IN_PROGRESS"
+            ]
+          },
+          "state-mitigated": {
+            "id": "state-mitigated",
+            "is_terminal": true,
+            "service_health": {
+              "us-east-mysql": "healthy",
+              "us-west-mysql": "healthy",
+              "orchestrator": "healthy",
+              "web-and-webhooks": "healthy"
+            },
+            "metrics": {
+              "divergent_gtid_transactions": 0,
+              "replication_lag_sec": 0,
+              "webhook_backlog_jobs": 0,
+              "data_integrity_risk_pct": 0
+            },
+            "dependencies": {},
+            "customer_impact": "Full recovery with zero data loss (RPO=0 upheld): consistent primary topology restored, webhook backlog drained, and cross-region failover guardrails enabled.",
+            "evidence_available": [],
+            "active_alerts": []
+          }
+        },
+        "actions": {
+          "action-declare-sev1-and-communicate": {
+            "id": "action-declare-sev1-and-communicate",
+            "label": "Declare SEV1 and announce degraded mode prioritizing data integrity",
+            "preconditions": [],
+            "time_cost": 3,
+            "effects": [],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": true,
+            "rationale_options": [
+              "Customers need immediate notice that stale views and delayed webhooks are intentional to protect data integrity",
+              "Aligns database, networking, and support teams on an integrity-first recovery plan"
+            ]
+          },
+          "action-force-cutover-us-west": {
+            "id": "action-force-cutover-us-west",
+            "label": "Force-cutover all writes to US-West and discard divergent US-East writes",
+            "preconditions": [
+              {
+                "field": "metrics.divergent_gtid_transactions",
+                "operator": "gt",
+                "value": 0
+              }
+            ],
+            "time_cost": 8,
+            "effects": [
+              {
+                "field": "service_health.web-and-webhooks",
+                "value": "healthy"
+              }
+            ],
+            "side_effects": [
+              {
+                "field": "metrics.data_integrity_risk_pct",
+                "value": 100
+              }
+            ],
+            "delayed_effects": [],
+            "reversible": false,
+            "rationale_options": [
+              "Minimizes downtime (RTO) by discarding 40 seconds of US-East transactions",
+              "Fastest path to green status indicators"
+            ]
+          },
+          "action-pause-failover-and-fence": {
+            "id": "action-pause-failover-and-fence",
+            "label": "Pause automated failover and fence divergent primaries to stop split writes",
+            "preconditions": [
+              {
+                "field": "service_health.orchestrator",
+                "operator": "eq",
+                "value": "degraded"
+              }
+            ],
+            "time_cost": 7,
+            "effects": [
+              {
+                "field": "service_health.orchestrator",
+                "value": "healthy"
+              }
+            ],
+            "side_effects": [
+              {
+                "field": "metrics.data_integrity_risk_pct",
+                "value": 30
+              }
+            ],
+            "delayed_effects": [],
+            "reversible": true,
+            "rationale_options": [
+              "Replication status and RPO policy require freezing divergence immediately before attempting topology repair",
+              "Prevents orchestrator from triggering additional promotions during reconciliation"
+            ]
+          },
+          "action-restore-and-reconcile-binlogs": {
+            "id": "action-restore-and-reconcile-binlogs",
+            "label": "Restore US-East from backup and reconcile divergent binlog transactions",
+            "preconditions": [
+              {
+                "field": "service_health.orchestrator",
+                "operator": "eq",
+                "value": "healthy"
+              }
+            ],
+            "time_cost": 22,
+            "effects": [
+              {
+                "field": "metrics.divergent_gtid_transactions",
+                "value": 0
+              }
+            ],
+            "side_effects": [
+              {
+                "field": "service_health.us-east-mysql",
+                "value": "healthy"
+              }
+            ],
+            "delayed_effects": [],
+            "reversible": false,
+            "rationale_options": [
+              "Reconciling both coasts' binlogs against verified snapshots upholds RPO=0 and prevents silent loss of customer data",
+              "Rebuilds clean GTID history so replication can resume safely"
+            ]
+          },
+          "action-verify-consistency-and-resume": {
+            "id": "action-verify-consistency-and-resume",
+            "label": "Verify replication parity, drain webhook backlog, and resume full traffic",
+            "preconditions": [
+              {
+                "field": "metrics.divergent_gtid_transactions",
+                "operator": "eq",
+                "value": 0
+              }
+            ],
+            "time_cost": 10,
+            "effects": [
+              {
+                "field": "service_health.us-west-mysql",
+                "value": "healthy"
+              }
+            ],
+            "side_effects": [
+              {
+                "field": "service_health.web-and-webhooks",
+                "value": "healthy"
+              }
+            ],
+            "delayed_effects": [],
+            "reversible": false,
+            "rationale_options": [
+              "Confirms zero GTID drift across coasts before lifting degraded mode and draining queued webhooks",
+              "Ensures cross-region failover damping is active prior to resuming normal traffic"
+            ]
+          }
+        },
+        "transitions": [
+          {
+            "from_state_id": "state-split-brain-active",
+            "trigger": "action-force-cutover-us-west",
+            "guard": null,
+            "to_state_id": "state-mitigated-with-data-loss",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-split-brain-active",
+            "trigger": "action-pause-failover-and-fence",
+            "guard": null,
+            "to_state_id": "state-writes-fenced",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-writes-fenced",
+            "trigger": "action-force-cutover-us-west",
+            "guard": null,
+            "to_state_id": "state-mitigated-with-data-loss",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-writes-fenced",
+            "trigger": "action-restore-and-reconcile-binlogs",
+            "guard": null,
+            "to_state_id": "state-reconciling",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-reconciling",
+            "trigger": "action-verify-consistency-and-resume",
+            "guard": null,
+            "to_state_id": "state-mitigated",
+            "effects": [],
+            "delayed_effects": []
+          }
+        ],
+        "evidence": {
+          "ev-replication-status": {
+            "id": "ev-replication-status",
+            "category": "Observable",
+            "type": "metrics",
+            "time_cost": 0,
+            "payload": {
+              "description": "Cross-coast MySQL replication halted with Errant GTIDs on both US-East and US-West primaries.",
+              "clusters": [
+                {
+                  "cluster": "us-east-primary",
+                  "role": "former-primary",
+                  "unreplicated_tx": 1420
+                },
+                {
+                  "cluster": "us-west-primary",
+                  "role": "promoted-primary",
+                  "unreplicated_tx": 860
+                }
+              ]
+            }
+          },
+          "ev-network-partition-log": {
+            "id": "ev-network-partition-log",
+            "category": "Indicator",
+            "type": "logs",
+            "time_cost": 2,
+            "payload": {
+              "description": "Optical hub maintenance caused a 43-second partition between East Coast hub and primary DC; US-East hardware never failed.",
+              "entries": [
+                "22:52:00Z WARN net-hub-east: fiber link flap detected (43s outage)",
+                "22:52:43Z INFO net-hub-east: connectivity fully restored; US-East DB hosts healthy"
+              ]
+            }
+          },
+          "ev-orchestrator-audit": {
+            "id": "ev-orchestrator-audit",
+            "category": "Artifact",
+            "type": "change_history",
+            "time_cost": 3,
+            "payload": {
+              "description": "Automated topology manager reacted to the 43s partition without cross-region damping and promoted US-West primaries.",
+              "change_time": "2018-10-21T22:54:00Z",
+              "actor": "mysql-orchestrator-auto",
+              "action": "PROMOTE us-west-mysql (zero partition damping)"
+            }
+          },
+          "ev-divergent-writes": {
+            "id": "ev-divergent-writes",
+            "category": "Indicator",
+            "type": "logs",
+            "time_cost": 5,
+            "payload": {
+              "description": "Binlog inspection confirms 1,420 customer mutations (issues, PR comments, permissions) exist exclusively on US-East primaries.",
+              "entries": [
+                "GTID_DIFF: 1,420 committed customer write transactions present only in us-east binlogs",
+                "WARNING: Re-pointing US-East as a replica of US-West will permanently overwrite these 1,420 transactions"
+              ]
+            }
+          },
+          "ev-rpo-policy": {
+            "id": "ev-rpo-policy",
+            "category": "Artifact",
+            "type": "topology",
+            "time_cost": 2,
+            "payload": {
+              "description": "Engineering reliability policy explicitly prioritizes zero data loss (RPO=0) over fast recovery time (RTO).",
+              "policy": [
+                "RPO Target: 0 (zero committed customer writes may be discarded)",
+                "Acceptable Degraded Mode: Stale reads and delayed webhooks/Pages builds are permitted during reconciliation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "scenario-kinesis-2021-v1",
+      "incident_slug": "aws-us-east-1-2020-kinesis",
+      "title": "Kinesis Cascade: Diagnosing a Control Plane Failure",
+      "objective": "Identify the root cause of a cascading AWS service failure and apply correct mitigation before customer impact exceeds the SLO threshold.",
+      "difficulty": "intermediate",
+      "est_duration_min": 45,
+      "time_limit_min": 60,
+      "rubric_version": "1.0.0",
+      "skill_tags": [
+        "capacity-management",
+        "cascading-failures",
+        "observability",
+        "cloud-operations"
+      ],
+      "version": "1.0.0",
+      "definition": {
+        "initial_state_id": "state-kinesis-overloaded",
+        "states": {
+          "state-kinesis-overloaded": {
+            "id": "state-kinesis-overloaded",
+            "is_terminal": false,
+            "service_health": {
+              "kinesis": "degraded",
+              "lambda": "degraded",
+              "cognito": "degraded",
+              "cloudwatch": "degraded"
+            },
+            "metrics": {
+              "kinesis_put_latency_p99_ms": 4500,
+              "lambda_error_rate_pct": 35,
+              "frontend_os_thread_utilization_pct": 100,
+              "shard_map_cache_valid_pct": 24
+            },
+            "dependencies": {
+              "kinesis": "front-end-thread-limit-exceeded",
+              "cloudwatch": "depends-on-kinesis-us-east-1",
+              "cognito": "depends-on-kinesis-us-east-1"
+            },
+            "customer_impact": "PutRecord errors cascading across US-EAST-1; authentication failures affecting ~30% of sign-in requests and CloudWatch alarms delayed.",
+            "evidence_available": [
+              "ev-kinesis-metrics",
+              "ev-capacity-change-log",
+              "ev-os-thread-logs",
+              "ev-dependency-map"
+            ],
+            "active_alerts": [
+              "KINESIS_HIGH_LATENCY",
+              "LAMBDA_ERROR_RATE_HIGH",
+              "COGNITO_AUTH_DEGRADED"
+            ]
+          },
+          "state-fleet-exhausted": {
+            "id": "state-fleet-exhausted",
+            "is_terminal": false,
+            "service_health": {
+              "kinesis": "down",
+              "lambda": "down",
+              "cognito": "down",
+              "cloudwatch": "down"
+            },
+            "metrics": {
+              "kinesis_put_latency_p99_ms": 12000,
+              "lambda_error_rate_pct": 78.5,
+              "frontend_os_thread_utilization_pct": 100,
+              "shard_map_cache_valid_pct": 4
+            },
+            "dependencies": {
+              "kinesis": "peer-thread-exhaustion-amplified",
+              "cloudwatch": "alarms-blinded"
+            },
+            "customer_impact": "CRITICAL: Adding more servers increased O(N) peer-to-peer threads on every host, collapsing remaining Kinesis front-end nodes and blinding CloudWatch.",
+            "evidence_available": [
+              "ev-kinesis-metrics",
+              "ev-capacity-change-log",
+              "ev-os-thread-logs",
+              "ev-dependency-map"
+            ],
+            "active_alerts": [
+              "KINESIS_TOTAL_OUTAGE",
+              "CLOUDWATCH_INGEST_HALTED",
+              "OS_THREAD_CEILING_BREACH"
+            ]
+          },
+          "state-stabilizing": {
+            "id": "state-stabilizing",
+            "is_terminal": false,
+            "service_health": {
+              "kinesis": "degraded",
+              "lambda": "degraded",
+              "cognito": "healthy",
+              "cloudwatch": "degraded"
+            },
+            "metrics": {
+              "kinesis_put_latency_p99_ms": 620,
+              "lambda_error_rate_pct": 9.5,
+              "frontend_os_thread_utilization_pct": 68,
+              "shard_map_cache_valid_pct": 72
+            },
+            "dependencies": {
+              "kinesis": "fleet-size-reduced-below-thread-ceiling"
+            },
+            "customer_impact": "Capacity addition halted and excess peer nodes drained. Thread utilization dropped below OS limits; stale shard-map caches still need controlled rolling rebuild.",
+            "evidence_available": [
+              "ev-kinesis-metrics",
+              "ev-os-thread-logs",
+              "ev-dependency-map"
+            ],
+            "active_alerts": [
+              "KINESIS_SHARD_MAP_REBUILDING"
+            ]
+          },
+          "state-mitigated": {
+            "id": "state-mitigated",
+            "is_terminal": true,
+            "service_health": {
+              "kinesis": "healthy",
+              "lambda": "healthy",
+              "cognito": "healthy",
+              "cloudwatch": "healthy"
+            },
+            "metrics": {
+              "kinesis_put_latency_p99_ms": 15,
+              "lambda_error_rate_pct": 0.2,
+              "frontend_os_thread_utilization_pct": 54,
+              "shard_map_cache_valid_pct": 100
+            },
+            "dependencies": {},
+            "customer_impact": "All services recovered. Shard-map caches rebuilt and peer-thread count stabilized within safe cellular bounds.",
+            "evidence_available": [],
+            "active_alerts": []
+          }
+        },
+        "actions": {
+          "action-declare-incident": {
+            "id": "action-declare-incident",
+            "label": "Declare a SEV1 incident and notify via out-of-band channel",
+            "preconditions": [],
+            "time_cost": 2,
+            "effects": [],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": true,
+            "rationale_options": [
+              "Customer impact exceeds SEV1 thresholds; team needs to coordinate",
+              "Breadth of affected services requires multi-team response and out-of-band status updates"
+            ]
+          },
+          "action-check-logs": {
+            "id": "action-check-logs",
+            "label": "Review CloudWatch and Kinesis front-end error logs",
+            "preconditions": [],
+            "time_cost": 5,
+            "effects": [],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": true,
+            "rationale_options": [
+              "Logs will confirm whether Kinesis is rejecting requests due to OS thread exhaustion",
+              "Error patterns in logs will identify which downstream services are affected"
+            ]
+          },
+          "action-add-more-servers": {
+            "id": "action-add-more-servers",
+            "label": "Add 50% more Kinesis front-end servers to absorb traffic",
+            "preconditions": [
+              {
+                "field": "service_health.kinesis",
+                "operator": "eq",
+                "value": "degraded"
+              }
+            ],
+            "time_cost": 10,
+            "effects": [
+              {
+                "field": "service_health.kinesis",
+                "value": "down"
+              }
+            ],
+            "side_effects": [
+              {
+                "field": "metrics.lambda_error_rate_pct",
+                "value": 78.5
+              }
+            ],
+            "delayed_effects": [],
+            "reversible": false,
+            "rationale_options": [
+              "High latency suggests traffic overload; adding front-end capacity should lower p99",
+              "Standard horizontal scale-out playbook for elevated API latency"
+            ]
+          },
+          "action-halt-capacity-and-drain": {
+            "id": "action-halt-capacity-and-drain",
+            "label": "Halt capacity addition and remove excess peers below thread ceiling",
+            "preconditions": [
+              {
+                "field": "service_health.kinesis",
+                "operator": "in",
+                "value": [
+                  "degraded",
+                  "down"
+                ]
+              }
+            ],
+            "time_cost": 8,
+            "effects": [
+              {
+                "field": "metrics.frontend_os_thread_utilization_pct",
+                "value": 68
+              }
+            ],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": false,
+            "rationale_options": [
+              "OS thread logs prove each peer creates O(N) threads; shrinking fleet size brings hosts back under the OS thread ceiling",
+              "Reverting the capacity resize removes the trigger behind corrupted shard-map caches"
+            ]
+          },
+          "action-rolling-restart-shard-maps": {
+            "id": "action-rolling-restart-shard-maps",
+            "label": "Execute controlled rolling restart to rebuild shard-map caches",
+            "preconditions": [
+              {
+                "field": "metrics.frontend_os_thread_utilization_pct",
+                "operator": "lt",
+                "value": 85
+              }
+            ],
+            "time_cost": 12,
+            "effects": [
+              {
+                "field": "service_health.kinesis",
+                "value": "healthy"
+              }
+            ],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": false,
+            "rationale_options": [
+              "With thread counts back under OS limits, controlled restarts safely rebuild valid shard-map caches",
+              "Staged restarts prevent thundering-herd overload while restoring Cognito, CloudWatch, and Lambda"
+            ]
+          },
+          "action-scale-kinesis": {
+            "id": "action-scale-kinesis",
+            "label": "Rebalance and restart Kinesis front-end fleet with bounded cell size",
+            "preconditions": [
+              {
+                "field": "service_health.kinesis",
+                "operator": "eq",
+                "value": "degraded"
+              }
+            ],
+            "time_cost": 20,
+            "effects": [
+              {
+                "field": "service_health.kinesis",
+                "value": "healthy"
+              }
+            ],
+            "side_effects": [],
+            "delayed_effects": [],
+            "reversible": false,
+            "rationale_options": [
+              "Kinesis metrics show thread-limit exhaustion; scaling will restore capacity",
+              "Capacity change log shows a recent automated operation modified the fleet size"
+            ]
+          }
+        },
+        "transitions": [
+          {
+            "from_state_id": "state-kinesis-overloaded",
+            "trigger": "action-add-more-servers",
+            "guard": null,
+            "to_state_id": "state-fleet-exhausted",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-kinesis-overloaded",
+            "trigger": "action-halt-capacity-and-drain",
+            "guard": null,
+            "to_state_id": "state-stabilizing",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-fleet-exhausted",
+            "trigger": "action-halt-capacity-and-drain",
+            "guard": null,
+            "to_state_id": "state-stabilizing",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-stabilizing",
+            "trigger": "action-rolling-restart-shard-maps",
+            "guard": null,
+            "to_state_id": "state-mitigated",
+            "effects": [],
+            "delayed_effects": []
+          },
+          {
+            "from_state_id": "state-kinesis-overloaded",
+            "trigger": "action-scale-kinesis",
+            "guard": null,
+            "to_state_id": "state-mitigated",
+            "effects": [],
+            "delayed_effects": []
+          }
+        ],
+        "evidence": {
+          "ev-kinesis-metrics": {
+            "id": "ev-kinesis-metrics",
+            "category": "Observable",
+            "type": "metrics",
+            "time_cost": 0,
+            "payload": {
+              "description": "Kinesis PutRecord p99 latency spiked from 12ms to 4,500ms at 13:52 UTC; dependent Cognito and Lambda error rates climbed sharply.",
+              "data_points": [
+                {
+                  "time": "13:15 UTC",
+                  "latency_ms": 12,
+                  "error_rate_pct": 0.1
+                },
+                {
+                  "time": "13:52 UTC",
+                  "latency_ms": 4500,
+                  "error_rate_pct": 35
+                }
+              ]
+            }
+          },
+          "ev-capacity-change-log": {
+            "id": "ev-capacity-change-log",
+            "category": "Artifact",
+            "type": "change_history",
+            "time_cost": 2,
+            "payload": {
+              "description": "Routine capacity addition at 13:15 UTC added new front-end servers to the monolithic US-EAST-1 Kinesis fleet.",
+              "change_time": "2020-11-25T13:15:00Z",
+              "change_type": "capacity-addition",
+              "actor": "capacity-automation-v3"
+            }
+          },
+          "ev-os-thread-logs": {
+            "id": "ev-os-thread-logs",
+            "category": "Indicator",
+            "type": "logs",
+            "time_cost": 4,
+            "payload": {
+              "description": "Front-end host kernel logs show OS max thread limit exceeded due to O(N) peer-to-peer thread pools.",
+              "entries": [
+                "13:51:44Z WARN peer-mesh: active threads 32,764 / 32,768 (fleet_peers=4,096)",
+                "13:52:01Z ERROR shard-map: pthread_create failed (EAGAIN: Resource temporarily unavailable)",
+                "13:52:03Z ERROR cache-builder: failed to construct shard-map cache; rejecting PutRecord"
+              ]
+            }
+          },
+          "ev-dependency-map": {
+            "id": "ev-dependency-map",
+            "category": "Artifact",
+            "type": "topology",
+            "time_cost": 3,
+            "payload": {
+              "description": "Internal service dependency map reveals shared US-EAST-1 control-plane reliance on Kinesis.",
+              "dependents": [
+                "Amazon CloudWatch -> streams metric/alarm events via Kinesis",
+                "Amazon Cognito -> publishes auth audit events via Kinesis",
+                "AWS Lambda -> polls Kinesis event source mappings",
+                "AWS Health Dashboard -> depends on CloudWatch alerting path"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "rubrics": {
+    "1.0.0": {
+      "version": "1.0.0",
+      "maxScore": 10,
+      "criteria": {
+        "impactControl": {
+          "description": "Simulated time elapsed relative to the scenario time limit; less elapsed is better. Timed-out sessions score 0."
+        },
+        "diagnosticQuality": {
+          "description": "Available evidence requested before the first mitigating action (an action with state effects).",
+          "minEvidenceBeforeMitigation": 1
+        },
+        "riskManagement": {
+          "description": "Irreversible actions taken only after at least one piece of evidence was gathered."
+        },
+        "recoveryQuality": {
+          "description": "Whether the session ended in a terminal state, weighted by terminal mapping.",
+          "unmappedTerminalFraction": 1
+        },
+        "communication": {
+          "description": "Use of declare/notify/page/escalate-type actions, each with a rationale provided.",
+          "actionKeywords": [
+            "declare",
+            "notify",
+            "page",
+            "escalate",
+            "communicate",
+            "announce"
+          ]
+        },
+        "learningReflection": {
+          "description": "Share of actions whose rationale was chosen from the offered rationale options."
+        }
+      },
+      "terminalStates": {
+        "state-mitigated": {
+          "outcome": "mitigated",
+          "recoveryFraction": 1,
+          "debrief": "The incident was fully mitigated, services returned to a healthy state, and safety and integrity invariants were preserved."
+        },
+        "state-mitigated-degraded": {
+          "outcome": "partial-recovery",
+          "recoveryFraction": 0.65,
+          "debrief": "Customer traffic was restored, but protective controls or redundancy remain degraded and require follow-up remediation."
+        },
+        "state-mitigated-with-data-loss": {
+          "outcome": "data-loss-recovery",
+          "recoveryFraction": 0.55,
+          "debrief": "Service availability was restored rapidly, but un-replicated customer writes were permanently discarded, violating the RPO=0 policy."
+        },
+        "state-outage-escalated": {
+          "outcome": "escalated",
+          "recoveryFraction": 0.2,
+          "debrief": "The chosen action amplified the failure mode and required emergency intervention from a secondary response team."
+        }
+      }
+    }
+  },
+  "incidentMeta": {
+    "ai-rag-2026-permission-leak": {
+      "failure_domain": "deployment-rollout",
+      "org": "OpsAtlas AI Architecture Lab",
+      "incident_date": "2026-02-14",
+      "related_decisions": [
+        "rag-vs-fine-tuning",
+        "vector-db-vs-pgvector",
+        "ai-inference-gateway",
+        "prompt-injection-and-data-leakage"
+      ]
+    },
+    "aws-us-east-1-2020-kinesis": {
+      "failure_domain": "resource-exhaustion",
+      "org": "Amazon Web Services",
+      "incident_date": "2020-11-25",
+      "related_decisions": [
+        "does-your-business-need-five-nines",
+        "active-active-vs-active-passive",
+        "single-point-of-failure"
+      ]
+    },
+    "aws-us-east-1-2021-network-scaling": {
+      "failure_domain": "network-config",
+      "org": "Amazon Web Services",
+      "incident_date": "2021-12-07",
+      "related_decisions": [
+        "active-active-vs-active-passive",
+        "retries-with-backoff",
+        "circuit-breaker"
+      ]
+    },
+    "cloudflare-2019-07-waf-regex": {
+      "failure_domain": "cpu-exhaustion",
+      "org": "Cloudflare",
+      "incident_date": "2019-07-02",
+      "related_decisions": [
+        "cdn-vs-no-cdn",
+        "single-point-of-failure"
+      ]
+    },
+    "gcp-2019-06-network-congestion": {
+      "failure_domain": "network-config",
+      "org": "Google Cloud",
+      "incident_date": "2019-06-02",
+      "related_decisions": [
+        "regions-and-availability-zones",
+        "active-active-vs-active-passive"
+      ]
+    },
+    "github-2018-10-database-failover": {
+      "failure_domain": "database-failover",
+      "org": "GitHub",
+      "incident_date": "2018-10-21",
+      "related_decisions": [
+        "single-primary-vs-multi-primary",
+        "rto-and-rpo",
+        "active-active-vs-active-passive"
+      ]
+    }
+  }
+}

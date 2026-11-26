@@ -1,5 +1,6 @@
-import fs from "node:fs";
-import path from "node:path";
+/** Build-time (server-only): the incidents featured on the home page. */
+import { getIncidentsDir, listIncidents } from "./content";
+import { findScenarioForIncident } from "./scenario-files";
 
 export interface FeaturedIncident {
   slug: string;
@@ -7,49 +8,29 @@ export interface FeaturedIncident {
   org: string;
   failureDomain: string;
   incidentDate: string;
+  durationMinutes?: number;
+  impactSummary?: string;
+  simulatorScenarioId?: string;
 }
 
 export const MAX_FEATURED = 6;
 
-/** Content dir relative to the frontend package (src/frontend -> repo root). */
-export function incidentsDir(): string {
-  return path.resolve(process.cwd(), "../../content/incidents");
-}
-
-/**
- * Reads incident JSON files at build time and returns up to 6 entries,
- * most recent first. Malformed or incomplete files are skipped.
- */
-export function getFeaturedIncidents(
-  dir: string = incidentsDir(),
-): FeaturedIncident[] {
-  if (!fs.existsSync(dir)) return [];
-  const items: FeaturedIncident[] = [];
-  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".json"))) {
-    try {
-      const raw = JSON.parse(fs.readFileSync(path.join(dir, file), "utf-8")) as
-        Record<string, unknown>;
-      const { slug, title, org, failure_domain, incident_date } = raw;
-      if (
-        typeof slug === "string" &&
-        typeof title === "string" &&
-        typeof org === "string" &&
-        typeof failure_domain === "string" &&
-        failure_domain.length > 0 &&
-        typeof incident_date === "string"
-      ) {
-        items.push({
-          slug,
-          title,
-          org,
-          failureDomain: failure_domain,
-          incidentDate: incident_date,
-        });
-      }
-    } catch {
-      // skip unreadable file
-    }
-  }
-  items.sort((a, b) => b.incidentDate.localeCompare(a.incidentDate));
-  return items.slice(0, MAX_FEATURED);
+/** Up to MAX_FEATURED valid incidents with a failure domain, newest first. */
+export function getFeaturedIncidents(dir: string = getIncidentsDir()): FeaturedIncident[] {
+  return listIncidents(dir)
+    .filter((i) => i.failure_domain.length > 0)
+    .slice(0, MAX_FEATURED)
+    .map((i) => {
+      const scenarioId = i.simulator_scenario_id ?? findScenarioForIncident(i.slug)?.id;
+      return {
+        slug: i.slug,
+        title: i.title,
+        org: i.org,
+        failureDomain: i.failure_domain,
+        incidentDate: i.incident_date,
+        ...(i.duration_minutes !== undefined ? { durationMinutes: i.duration_minutes } : {}),
+        ...(i.impact_summary ? { impactSummary: i.impact_summary } : {}),
+        ...(scenarioId ? { simulatorScenarioId: scenarioId } : {}),
+      };
+    });
 }

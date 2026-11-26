@@ -1,6 +1,6 @@
 # OpsAtlas
 
-The Cloud Architecture Decision Atlas, plus real incidents to learn from and a simulator to practise on.
+The Cloud Architecture Decision Atlas, plus real incidents to learn from and a simulator to practice on.
 
 - **Decision Atlas:** a decision-centric knowledge graph covering 19 layers, from foundations to failure patterns. Decision pages state the question, alternatives, a tradeoff matrix over ten dimensions, when to choose each option, failure modes and what comes next. It also includes problem-oriented journeys ("I need to scale my system"), a knowledge graph explorer and problem-aware search. Content lives in `content/atlas/`; see "Cloud Architecture Decision Atlas (Extension)" in the design doc.
 - **Incident Atlas:** source-cited postmortems of real incidents (AWS, GitHub, Cloudflare, Google Cloud) with search, filters and timelines.

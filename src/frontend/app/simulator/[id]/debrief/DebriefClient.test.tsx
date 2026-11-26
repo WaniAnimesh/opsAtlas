@@ -124,7 +124,7 @@ describe("DebriefClient", () => {
   it("links to the source incident", async () => {
     render(<DebriefClient scenarioId="fx" />);
     const link = await screen.findByRole("link", { name: /source incident/i });
-    expect(link.getAttribute("href")).toMatch(/^\/atlas\/incidents\/gh-2018\/?$/);
+    expect(link.getAttribute("href")).toMatch(/^\/incidents\/gh-2018\/?$/);
   });
 
   it("shows a message with a link back on 409", async () => {

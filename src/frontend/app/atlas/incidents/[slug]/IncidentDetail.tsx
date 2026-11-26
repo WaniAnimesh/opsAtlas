@@ -7,7 +7,8 @@ import {
   safeHttpUrl,
   type Confidence,
 } from "../../../../lib/incident-detail";
-import type { LinkedScenario } from "../../../../lib/linked-scenario";
+import { formatDuration, formatFailureDomain } from "../../../../lib/failure-domains";
+import type { LinkedScenario } from "../../../../lib/scenario-files";
 
 export const RECONSTRUCTION_BANNER = "Educational Reconstruction \u2014 not a verbatim account";
 export const NO_CONTENT = "No content available";
@@ -80,14 +81,18 @@ function ExtLink({ href, children }: { href: string; children: ReactNode }): Rea
 export function IncidentDetail({
   incident,
   scenario,
+  relatedDecisions = [],
 }: {
   incident: IncidentRecord;
   scenario: LinkedScenario | null;
+  relatedDecisions?: { id: string; title: string; href: string }[];
 }): ReactNode {
   const extra = incident as unknown as Record<string, unknown>;
   const timeline = buildTimeline(incident.timeline, incident.sources);
   const arch = textItems(extra["architecture_context"]);
   const recovery = textItems(extra["recovery_steps"]);
+  const primarySourceHref = safeHttpUrl(incident.primary_source_url ?? incident.sources[0]?.url);
+  const durationText = incident.impact_summary ?? formatDuration(incident.duration_minutes);
 
   return (
     <article>
@@ -97,35 +102,73 @@ export function IncidentDetail({
         </div>
       )}
       <h1 className="mt-0 text-3xl font-semibold">{incident.title}</h1>
-      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted">
+      <dl className="flex flex-wrap gap-x-6 gap-y-1.5 text-sm text-muted">
         <div className="flex gap-1">
           <dt>Organization:</dt>
           <dd className="m-0 text-fg">{incident.org}</dd>
         </div>
         <div className="flex gap-1">
           <dt>Date:</dt>
-          <dd className="m-0 text-fg">{incident.incident_date}</dd>
+          <dd className="m-0 text-fg">
+            <time dateTime={incident.incident_date}>{incident.incident_date}</time>
+          </dd>
         </div>
+        {durationText ? (
+          <div className="flex gap-1">
+            <dt>Impact:</dt>
+            <dd className="m-0 text-fg">{durationText}</dd>
+          </div>
+        ) : null}
         <div className="flex gap-1">
           <dt>Severity:</dt>
-          <dd className="m-0 text-fg">{incident.severity}</dd>
+          <dd className="m-0 font-mono uppercase text-fg">{incident.severity}</dd>
         </div>
-        <div className="flex gap-1">
+        <div className="flex items-center gap-1.5">
           <dt>Failure domain:</dt>
-          <dd className="m-0 text-fg">{incident.failure_domain}</dd>
+          <dd className="m-0">
+            <Link
+              href={`/incidents/?domain=${encodeURIComponent(incident.failure_domain)}`}
+              className="rounded-full border border-border bg-surface px-2 py-0.5 text-xs font-medium text-fg no-underline hover:border-accent hover:text-accent"
+            >
+              {formatFailureDomain(incident.failure_domain)}
+            </Link>
+          </dd>
         </div>
       </dl>
 
-      {scenario && (
-        <p className="mt-4">
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        {scenario && (
           <Link
             href={`/simulator/${scenario.id}/brief/`}
-            className="rounded border border-border px-3 py-1 text-accent underline"
+            className="inline-flex items-center rounded-lg border border-accent bg-accent px-3.5 py-1.5 text-sm font-semibold text-white no-underline hover:bg-[#043f8a]"
           >
             Practice this incident in the simulator: {scenario.title}
           </Link>
-        </p>
-      )}
+        )}
+        {primarySourceHref && (
+          <ExtLink href={primarySourceHref}>Read official primary postmortem ↗</ExtLink>
+        )}
+      </div>
+
+      {relatedDecisions.length > 0 ? (
+        <div className="mt-5 rounded-xl border border-line bg-surface p-4">
+          <p className="m-0 text-xs font-semibold tracking-wider text-muted uppercase">
+            Related architecture decisions
+          </p>
+          <ul className="mt-2 m-0 flex list-none flex-wrap gap-2 p-0">
+            {relatedDecisions.map((d) => (
+              <li key={d.id}>
+                <Link
+                  href={d.href}
+                  className="inline-block rounded-lg border border-border bg-bg px-3 py-1 text-sm font-medium text-accent no-underline hover:border-accent hover:bg-accent-soft"
+                >
+                  {d.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <Section id="summary" title="Summary">
         {incident.summary.trim() ? <p className="m-0">{incident.summary}</p> : <Empty />}

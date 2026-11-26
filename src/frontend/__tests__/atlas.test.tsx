@@ -2,9 +2,13 @@ import { render, screen, within } from "@testing-library/react";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AtlasPage from "../app/atlas/page";
 import { getIncidentBySlug, listIncidents } from "../lib/content";
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 function incident(slug: string, date: string, tags: string[] = ["a"]) {
   return {
@@ -57,7 +61,7 @@ describe("content loader", () => {
 });
 
 describe("AtlasPage", () => {
-  it("renders sorted cards with required fields, <=3 tags, and detail links", () => {
+  it("renders sorted cards with humanized failure domains, <=3 tags, and canonical /incidents/ detail links", () => {
     write("1.json", incident("old-one", "2020-01-01"));
     write("2.json", incident("new-one", "2024-01-01", ["t1", "t2", "t3", "t4", "t5"]));
     render(<AtlasPage />);
@@ -65,14 +69,14 @@ describe("AtlasPage", () => {
     expect(items).toHaveLength(2);
     const first = items[0]!;
     const link = within(first).getByRole("link", { name: "Title new-one" });
-    expect(link).toHaveAttribute("href", expect.stringMatching(/^\/atlas\/incidents\/new-one\/?$/));
+    expect(link).toHaveAttribute("href", expect.stringMatching(/^\/incidents\/new-one\/?$/));
     expect(first).toHaveTextContent("Acme");
-    expect(first).toHaveTextContent("retry-storm");
+    expect(first).toHaveTextContent("Retry Storm");
     expect(first).toHaveTextContent("sev2");
     expect(within(first).getAllByRole("listitem")).toHaveLength(3);
-    expect(within(items[1]!).getByRole("link")).toHaveAttribute(
+    expect(within(items[1]!).getByRole("link", { name: "Title old-one" })).toHaveAttribute(
       "href",
-      expect.stringMatching(/^\/atlas\/incidents\/old-one\/?$/),
+      expect.stringMatching(/^\/incidents\/old-one\/?$/),
     );
   });
 

@@ -1,0 +1,319 @@
+{
+  "id": "scenario-github-split-brain-2018",
+  "incident_slug": "github-2018-10-database-failover",
+  "title": "Cross-Coast MySQL Split-Brain Failover",
+  "objective": "Navigate an active cross-region MySQL split-brain after a brief network partition while upholding the business RPO=0 data-integrity invariant.",
+  "difficulty": "advanced",
+  "est_duration_min": 30,
+  "time_limit_min": 75,
+  "rubric_version": "1.0.0",
+  "skill_tags": ["database-failover", "split-brain", "replication", "incident-response"],
+  "version": "1.0.0",
+  "definition": {
+    "initial_state_id": "state-split-brain-active",
+    "states": {
+      "state-split-brain-active": {
+        "id": "state-split-brain-active",
+        "is_terminal": false,
+        "service_health": {
+          "us-east-mysql": "degraded",
+          "us-west-mysql": "degraded",
+          "orchestrator": "degraded",
+          "web-and-webhooks": "degraded"
+        },
+        "metrics": {
+          "divergent_gtid_transactions": 1420,
+          "replication_lag_sec": 999,
+          "webhook_backlog_jobs": 48000,
+          "data_integrity_risk_pct": 95
+        },
+        "dependencies": {
+          "us-east-mysql": "accepted-writes-during-43s-partition",
+          "us-west-mysql": "promoted-to-primary-by-orchestrator"
+        },
+        "customer_impact": "Network connectivity restored after 43s partition, but BOTH US-East and US-West MySQL primaries accepted divergent writes. Replication is halted.",
+        "evidence_available": [
+          "ev-replication-status",
+          "ev-network-partition-log",
+          "ev-orchestrator-audit",
+          "ev-divergent-writes",
+          "ev-rpo-policy"
+        ],
+        "active_alerts": [
+          "MYSQL_SPLIT_BRAIN_DETECTED",
+          "ERRANT_GTID_REPLICATION_HALTED",
+          "WEBHOOK_DELIVERY_STALLED"
+        ]
+      },
+      "state-mitigated-with-data-loss": {
+        "id": "state-mitigated-with-data-loss",
+        "is_terminal": true,
+        "service_health": {
+          "us-east-mysql": "healthy",
+          "us-west-mysql": "healthy",
+          "orchestrator": "healthy",
+          "web-and-webhooks": "healthy"
+        },
+        "metrics": {
+          "divergent_gtid_transactions": 0,
+          "replication_lag_sec": 0,
+          "webhook_backlog_jobs": 0,
+          "data_integrity_risk_pct": 100
+        },
+        "dependencies": {},
+        "customer_impact": "DATA LOSS: Forcing cutover to US-West restored write availability in minutes, but permanently discarded 1,420 customer writes from US-East (violating RPO=0).",
+        "evidence_available": [],
+        "active_alerts": []
+      },
+      "state-writes-fenced": {
+        "id": "state-writes-fenced",
+        "is_terminal": false,
+        "service_health": {
+          "us-east-mysql": "degraded",
+          "us-west-mysql": "degraded",
+          "orchestrator": "healthy",
+          "web-and-webhooks": "degraded"
+        },
+        "metrics": {
+          "divergent_gtid_transactions": 1420,
+          "replication_lag_sec": 999,
+          "webhook_backlog_jobs": 62000,
+          "data_integrity_risk_pct": 30
+        },
+        "dependencies": {
+          "orchestrator": "automated-failover-paused",
+          "us-west-mysql": "fenced-no-further-divergence"
+        },
+        "customer_impact": "Automated failover paused and divergent clusters fenced to stop further split-brain writes. Webhooks and Pages builds paused while reconciliation begins.",
+        "evidence_available": [
+          "ev-divergent-writes",
+          "ev-rpo-policy",
+          "ev-replication-status"
+        ],
+        "active_alerts": ["DEGRADED_MODE_RECONCILIATION_PENDING"]
+      },
+      "state-reconciling": {
+        "id": "state-reconciling",
+        "is_terminal": false,
+        "service_health": {
+          "us-east-mysql": "healthy",
+          "us-west-mysql": "degraded",
+          "orchestrator": "healthy",
+          "web-and-webhooks": "degraded"
+        },
+        "metrics": {
+          "divergent_gtid_transactions": 0,
+          "replication_lag_sec": 12,
+          "webhook_backlog_jobs": 18000,
+          "data_integrity_risk_pct": 0
+        },
+        "dependencies": {
+          "us-east-mysql": "restored-from-verified-backup-and-reconciled-binlogs"
+        },
+        "customer_impact": "US-East primaries restored from backup, all 1,420 divergent binlog transactions reconciled with zero data loss, and replication catching up.",
+        "evidence_available": ["ev-replication-status"],
+        "active_alerts": ["REPLICA_CATCHUP_IN_PROGRESS"]
+      },
+      "state-mitigated": {
+        "id": "state-mitigated",
+        "is_terminal": true,
+        "service_health": {
+          "us-east-mysql": "healthy",
+          "us-west-mysql": "healthy",
+          "orchestrator": "healthy",
+          "web-and-webhooks": "healthy"
+        },
+        "metrics": {
+          "divergent_gtid_transactions": 0,
+          "replication_lag_sec": 0,
+          "webhook_backlog_jobs": 0,
+          "data_integrity_risk_pct": 0
+        },
+        "dependencies": {},
+        "customer_impact": "Full recovery with zero data loss (RPO=0 upheld): consistent primary topology restored, webhook backlog drained, and cross-region failover guardrails enabled.",
+        "evidence_available": [],
+        "active_alerts": []
+      }
+    },
+    "actions": {
+      "action-declare-sev1-and-communicate": {
+        "id": "action-declare-sev1-and-communicate",
+        "label": "Declare SEV1 and announce degraded mode prioritizing data integrity",
+        "preconditions": [],
+        "time_cost": 3,
+        "effects": [],
+        "side_effects": [],
+        "delayed_effects": [],
+        "reversible": true,
+        "rationale_options": [
+          "Customers need immediate notice that stale views and delayed webhooks are intentional to protect data integrity",
+          "Aligns database, networking, and support teams on an integrity-first recovery plan"
+        ]
+      },
+      "action-force-cutover-us-west": {
+        "id": "action-force-cutover-us-west",
+        "label": "Force-cutover all writes to US-West and discard divergent US-East writes",
+        "preconditions": [{ "field": "metrics.divergent_gtid_transactions", "operator": "gt", "value": 0 }],
+        "time_cost": 8,
+        "effects": [{ "field": "service_health.web-and-webhooks", "value": "healthy" }],
+        "side_effects": [{ "field": "metrics.data_integrity_risk_pct", "value": 100 }],
+        "delayed_effects": [],
+        "reversible": false,
+        "rationale_options": [
+          "Minimizes downtime (RTO) by discarding 40 seconds of US-East transactions",
+          "Fastest path to green status indicators"
+        ]
+      },
+      "action-pause-failover-and-fence": {
+        "id": "action-pause-failover-and-fence",
+        "label": "Pause automated failover and fence divergent primaries to stop split writes",
+        "preconditions": [{ "field": "service_health.orchestrator", "operator": "eq", "value": "degraded" }],
+        "time_cost": 7,
+        "effects": [{ "field": "service_health.orchestrator", "value": "healthy" }],
+        "side_effects": [{ "field": "metrics.data_integrity_risk_pct", "value": 30 }],
+        "delayed_effects": [],
+        "reversible": true,
+        "rationale_options": [
+          "Replication status and RPO policy require freezing divergence immediately before attempting topology repair",
+          "Prevents orchestrator from triggering additional promotions during reconciliation"
+        ]
+      },
+      "action-restore-and-reconcile-binlogs": {
+        "id": "action-restore-and-reconcile-binlogs",
+        "label": "Restore US-East from backup and reconcile divergent binlog transactions",
+        "preconditions": [{ "field": "service_health.orchestrator", "operator": "eq", "value": "healthy" }],
+        "time_cost": 22,
+        "effects": [{ "field": "metrics.divergent_gtid_transactions", "value": 0 }],
+        "side_effects": [{ "field": "service_health.us-east-mysql", "value": "healthy" }],
+        "delayed_effects": [],
+        "reversible": false,
+        "rationale_options": [
+          "Reconciling both coasts' binlogs against verified snapshots upholds RPO=0 and prevents silent loss of customer data",
+          "Rebuilds clean GTID history so replication can resume safely"
+        ]
+      },
+      "action-verify-consistency-and-resume": {
+        "id": "action-verify-consistency-and-resume",
+        "label": "Verify replication parity, drain webhook backlog, and resume full traffic",
+        "preconditions": [{ "field": "metrics.divergent_gtid_transactions", "operator": "eq", "value": 0 }],
+        "time_cost": 10,
+        "effects": [{ "field": "service_health.us-west-mysql", "value": "healthy" }],
+        "side_effects": [{ "field": "service_health.web-and-webhooks", "value": "healthy" }],
+        "delayed_effects": [],
+        "reversible": false,
+        "rationale_options": [
+          "Confirms zero GTID drift across coasts before lifting degraded mode and draining queued webhooks",
+          "Ensures cross-region failover damping is active prior to resuming normal traffic"
+        ]
+      }
+    },
+    "transitions": [
+      {
+        "from_state_id": "state-split-brain-active",
+        "trigger": "action-force-cutover-us-west",
+        "guard": null,
+        "to_state_id": "state-mitigated-with-data-loss",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-split-brain-active",
+        "trigger": "action-pause-failover-and-fence",
+        "guard": null,
+        "to_state_id": "state-writes-fenced",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-writes-fenced",
+        "trigger": "action-force-cutover-us-west",
+        "guard": null,
+        "to_state_id": "state-mitigated-with-data-loss",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-writes-fenced",
+        "trigger": "action-restore-and-reconcile-binlogs",
+        "guard": null,
+        "to_state_id": "state-reconciling",
+        "effects": [],
+        "delayed_effects": []
+      },
+      {
+        "from_state_id": "state-reconciling",
+        "trigger": "action-verify-consistency-and-resume",
+        "guard": null,
+        "to_state_id": "state-mitigated",
+        "effects": [],
+        "delayed_effects": []
+      }
+    ],
+    "evidence": {
+      "ev-replication-status": {
+        "id": "ev-replication-status",
+        "category": "Observable",
+        "type": "metrics",
+        "time_cost": 0,
+        "payload": {
+          "description": "Cross-coast MySQL replication halted with Errant GTIDs on both US-East and US-West primaries.",
+          "clusters": [
+            { "cluster": "us-east-primary", "role": "former-primary", "unreplicated_tx": 1420 },
+            { "cluster": "us-west-primary", "role": "promoted-primary", "unreplicated_tx": 860 }
+          ]
+        }
+      },
+      "ev-network-partition-log": {
+        "id": "ev-network-partition-log",
+        "category": "Indicator",
+        "type": "logs",
+        "time_cost": 2,
+        "payload": {
+          "description": "Optical hub maintenance caused a 43-second partition between East Coast hub and primary DC; US-East hardware never failed.",
+          "entries": [
+            "22:52:00Z WARN net-hub-east: fiber link flap detected (43s outage)",
+            "22:52:43Z INFO net-hub-east: connectivity fully restored; US-East DB hosts healthy"
+          ]
+        }
+      },
+      "ev-orchestrator-audit": {
+        "id": "ev-orchestrator-audit",
+        "category": "Artifact",
+        "type": "change_history",
+        "time_cost": 3,
+        "payload": {
+          "description": "Automated topology manager reacted to the 43s partition without cross-region damping and promoted US-West primaries.",
+          "change_time": "2018-10-21T22:54:00Z",
+          "actor": "mysql-orchestrator-auto",
+          "action": "PROMOTE us-west-mysql (zero partition damping)"
+        }
+      },
+      "ev-divergent-writes": {
+        "id": "ev-divergent-writes",
+        "category": "Indicator",
+        "type": "logs",
+        "time_cost": 5,
+        "payload": {
+          "description": "Binlog inspection confirms 1,420 customer mutations (issues, PR comments, permissions) exist exclusively on US-East primaries.",
+          "entries": [
+            "GTID_DIFF: 1,420 committed customer write transactions present only in us-east binlogs",
+            "WARNING: Re-pointing US-East as a replica of US-West will permanently overwrite these 1,420 transactions"
+          ]
+        }
+      },
+      "ev-rpo-policy": {
+        "id": "ev-rpo-policy",
+        "category": "Artifact",
+        "type": "topology",
+        "time_cost": 2,
+        "payload": {
+          "description": "Engineering reliability policy explicitly prioritizes zero data loss (RPO=0) over fast recovery time (RTO).",
+          "policy": [
+            "RPO Target: 0 (zero committed customer writes may be discarded)",
+            "Acceptable Degraded Mode: Stale reads and delayed webhooks/Pages builds are permitted during reconciliation"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -6,7 +6,7 @@
 import { entityHref, journeyHref, TYPE_META } from "./meta";
 import type { AtlasEntity, EntityType, Journey } from "./types";
 
-export type SearchDocType = EntityType | "journey";
+export type SearchDocType = EntityType | "journey" | "incident";
 
 export interface SearchDoc {
   id: string;
@@ -79,6 +79,30 @@ export function journeyToSearchDoc(j: Journey): SearchDoc {
     problems: [j.title],
     body: j.steps.map((s) => s.why).join(" ").toLowerCase(),
     completeness: j.steps.length,
+  };
+}
+
+export function incidentToSearchDoc(i: {
+  slug: string;
+  title: string;
+  org: string;
+  summary: string;
+  failure_domain: string;
+  skill_tags: string[];
+}): SearchDoc {
+  return {
+    id: `incident-${i.slug}`,
+    type: "incident",
+    typeLabel: "Incident",
+    title: i.title,
+    description: `${i.org} · ${i.summary}`,
+    href: `/incidents/${i.slug}/`,
+    layer: i.org,
+    aliases: [i.slug, i.failure_domain, i.failure_domain.replace(/-/g, " ")],
+    tags: [i.failure_domain, i.org.toLowerCase(), ...i.skill_tags],
+    problems: [i.title],
+    body: i.summary.toLowerCase(),
+    completeness: 8,
   };
 }
 
