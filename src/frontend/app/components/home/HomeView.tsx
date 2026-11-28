@@ -66,7 +66,7 @@ export function HomeView({
 
         <div className="mt-6 flex flex-wrap items-center gap-3">
           <Link href={PRIMARY_CTA.href} className={buttonClass("primary", "px-5 py-2.5 text-sm sm:text-base")}>
-            {PRIMARY_CTA.label} <span aria-hidden="true">→</span>
+            {PRIMARY_CTA.label}{ /*<span aria-hidden="true">→</span>*/}
           </Link>
           <Link href={SECONDARY_CTA.href} className={buttonClass("secondary", "px-5 py-2.5 text-sm sm:text-base")}>
             {SECONDARY_CTA.label}
